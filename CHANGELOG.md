@@ -91,6 +91,10 @@
 
 ### Internal Changes
 
+- Docs: align Milestones 4–6 and deferred decision headings in `TODO.md`
+  with `docs/DOCUMENTATION_CONVENTION.md` terms and capture remaining
+  prompt-string, placement-path, compatibility-bridge, `avy`
+  dependency, and transitional-note cleanup items.
 - Docs: refine the `effective intent` definition in
   `docs/DOCUMENTATION_CONVENTION.md` to break circularity with `pivot`,
   scope it to the package's `display-buffer-alist` entry, link it to

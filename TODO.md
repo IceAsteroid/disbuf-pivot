@@ -38,20 +38,30 @@ section 11):
    caller intent"` under recursion guard, header info formatting
    (`Caller (<category>): ...`, source-labeled entries, window facts),
    and Section 10 failure-after-choice handling.
-4. Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, suffixes,
-   reusable tab candidates, single-evaluation `tab-name` / `tab-group`,
-   `tab-bar-show` enabling, frame annotation column, scope-relative
-   `(closed)` history candidates, no out-of-frame consult preview) and
-   existing-vs-new tab/frame preselect rules.
+4. Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, prompt string
+   `"Switch or create tab: "` with scope suffixes and caller tab
+   prompts, reusable tab candidates, single-evaluation `tab-name` /
+   `tab-group`, `tab-bar-show` enabling, frame tab annotation column,
+   scope-relative `(closed)` tab history candidates, no out-of-frame
+   preview in the consult tab reader), tab prompt default / frame prompt
+   default rules, existing-vs-new target placement paths (existing
+   target -> dispatch prompt; new target -> selected window with no
+   dispatch prompt), and Commentary/docstring term cleanup in
+   `disbuf-pivot-tab-bar.el` and `disbuf-pivot-tab-bar-consult.el`.
 5. Package prefix commands: dedicated one-shot
    `display-buffer-overriding-action` wrapper (avoiding
    `display-buffer-override-next-command`'s double
-   `window--display-buffer` call) wired to the dispatch/tab/frame
-   prompts; merge `disbuf-pivot-other-window-prefix-select` into
-   `disbuf-pivot-action-select`.
+   `window--display-buffer` call) wired to the dispatch prompt, tab
+   prompt, and frame prompt (with caller intent info stating the user's
+   prefix request); merge `disbuf-pivot-other-window-prefix-select` into
+   `disbuf-pivot-action-select`; remove the Milestone 2 compatibility
+   bridge (`disbuf-pivot-window-utility-split-p` and legacy helpers) and
+   stale docstrings in `disbuf-pivot-prefix.el`.
 6. Buttercup test coverage for `docs/DESIGN_RULESET.md` sections 2–10;
-   drop `ace-window` from `Package-Requires`, `Makefile`, and CI; update
-   `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md`.
+   drop `ace-window` (and `avy`) from `Package-Requires`, `Makefile`,
+   and CI; sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and the
+   remaining v0.1.0 transitional notes in
+   `docs/DOCUMENTATION_CONVENTION.md` and `docs/DESIGN_RULESET.md`.
 
 ## Deferred open decisions
 
@@ -65,7 +75,7 @@ Deferred; currently `Respect` in `docs/DESIGN_RULESET.md`.
 - Future option: respect an explicit non-nil `window` entry and regulate
   implicit selected-window attachment with an anchor prompt.
 
-### Prefix commands in child frames
+### Package prefix commands in child frames
 
 Deferred; current `frame-parent` redirection remains in
 `disbuf-pivot-prefix.el`.
