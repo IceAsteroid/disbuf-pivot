@@ -4,6 +4,11 @@
 
 ### User-visible Changes
 
+- Fix: omit `"Use caller intent"` (`M-c`) in the dispatch prompt when
+  `display-buffer-same-window` has no later function in the caller's
+  fallback chain (same-window conflict or undisplayable selected window,
+  keeping the selected window as the dispatch prompt default when
+  displayable).
 - Add: effective-intent classifier covering all 19 Emacs 31.1
   `display-buffer-*` action functions, reuse-first chains (such as
   `display-buffer--other-frame-action`), non-list `ACTION` values (`t`,

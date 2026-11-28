@@ -1238,14 +1238,20 @@ selection."
      :caller-action caller-action
      :reuse-matches (cdr-safe reuse))))
 
-(defun dp-action--handle-same-window (buffer alist caller-fns &optional primary-phrase)
+(defun dp-action--handle-same-window
+    (buffer alist caller-fns &optional primary-phrase remaining)
   "Handle `display-buffer-same-window' intent for BUFFER, ALIST, CALLER-FNS.
-PRIMARY-PHRASE defaults to `\"same window\"' when omitted."
+PRIMARY-PHRASE defaults to `\"same window\"' when omitted.  REMAINING is
+the suffix of the caller's function list starting at
+`display-buffer-same-window'; omit \"Use caller intent\" when no later
+function follows in the caller's fallback chain."
   (let* ((win (selected-window))
          (displayable (dp-window-utility-displayable-p win buffer))
          (inhibit-same (alist-get 'inhibit-same-window alist))
          (phrase (or primary-phrase "same window"))
-         (caller-action '(:label "Use caller intent" :action caller-intent)))
+         (caller-action
+          (when (cdr (or remaining caller-fns))
+            '(:label "Use caller intent" :action caller-intent))))
     (cond
      ;; Clean same-window: selected displayable and not inhibited.
      ((and displayable (not inhibit-same))
@@ -1452,7 +1458,8 @@ intent info and `Use caller intent'."
         (dp-action--frame buffer alist))
        ;; Same-window intent.
        ((eq fn 'display-buffer-same-window)
-        (dp-action--handle-same-window buffer alist full-fns primary-phrase))
+        (dp-action--handle-same-window
+         buffer alist full-fns primary-phrase remaining))
        ;; Previous-window strategy.
        ((eq fn 'display-buffer-in-previous-window)
         (dp-action--handle-previous-window buffer alist full-fns primary-phrase))

@@ -456,8 +456,11 @@ dispatch prompt menu groups, not dispatch actions):
     show the dispatch prompt again.
 - **Caller intent**:
   - `"Use caller intent"` when the caller's ACTION has runnable action
-    functions (or `"Display full frame"` for `display-buffer-full-frame`,
-    or `"Reuse in frame NAME"` when `disbuf-pivot-reuse` is `'ask` and
+    functions; omitted when `display-buffer-same-window` has no later
+    function in the caller's fallback chain, since it cannot succeed
+    under a same-window conflict or an undisplayable selected window
+    (or `"Display full frame"` for `display-buffer-full-frame`, or
+    `"Reuse in frame NAME"` when `disbuf-pivot-reuse` is `'ask` and
     the preferred reusable window is on another frame outside the window
     label scope).
 - **Other**:
