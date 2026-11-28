@@ -91,6 +91,14 @@
 
 ### Internal Changes
 
+- Docs: add explicit term-enforcement rules to `AGENTS.md` and
+  `docs/DOCUMENTATION_CONVENTION.md` (including `TODO.md` in scope,
+  requiring exact Core terms with pronoun/demonstrative back-references,
+  requiring maintainer confirmation before repeating unlisted domain
+  phrases, forbidding copying non-conforming wording from other files,
+  and clarifying `emacs-utils` and `column-popup` repositories as
+  reference examples), and update `.claude/rules/changelog.md` to point
+  to `CONTRIBUTING.md`.
 - Docs: align Milestones 4–6 and deferred decision headings in `TODO.md`
   with `docs/DOCUMENTATION_CONVENTION.md` terms and capture remaining
   prompt-string, placement-path, compatibility-bridge, `avy`

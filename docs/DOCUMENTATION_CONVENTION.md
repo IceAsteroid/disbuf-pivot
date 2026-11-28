@@ -2,13 +2,13 @@
 
 This file is the authority for terms, prose, and documentation
 conventions.  It applies to code, Commentary, docstrings, `README.md`,
-`CHANGELOG.md`, `CONTRIBUTING.md`, `docs/`, and commit messages.
-`CONTRIBUTING.md` is the authority for commands, verification, commits,
-and changelog structure; `docs/DESIGN_RULESET.md` is the authority for
-intended behavior.  Define what a term means here; specify behavioral
-rules and key assignments in `docs/DESIGN_RULESET.md`.  The
-`emacs-utils` and `column-popup` files are models; they do not govern
-this repository.
+`CHANGELOG.md`, `CONTRIBUTING.md`, `TODO.md`, `docs/`, and commit
+messages.  `CONTRIBUTING.md` is the authority for commands,
+verification, commits, and changelog structure; `docs/DESIGN_RULESET.md`
+is the authority for intended behavior.  Define what a term means here;
+specify behavioral rules and key assignments in `docs/DESIGN_RULESET.md`.
+The `emacs-utils` and `column-popup` repositories are reference
+examples; they do not govern this repository.
 
 ## Core terms
 
@@ -260,8 +260,9 @@ entries below are this package's terms, grouped by concept.
 ## Terms not used
 
 Avoid these forms in Commentary, docstrings, `README.md`,
-`CHANGELOG.md`, `CONTRIBUTING.md`, `docs/`, and commit messages.  Shell
-commands, identifiers, and code fragments are not prose.
+`CHANGELOG.md`, `CONTRIBUTING.md`, `TODO.md`, `docs/`, and commit
+messages.  Shell commands, identifiers, and code fragments are not
+prose.
 
 - dispatch prompt's menu — use **dispatch prompt menu**.
 - menu item, menu entry, or bare "entry" for a key in the menu — use
@@ -328,9 +329,18 @@ commands, identifiers, and code fragments are not prose.
 
 - Prefer Emacs's term before a package term; use a package term when
   Emacs has no concise word and the term is defined above.
-- Do not introduce a new controlled term without the maintainer's
-  agreement.  Add agreed terms to Core terms; move dropped terms to
-  Terms not used with their replacement.
+- Use the exact Core term or Emacs term whenever one exists; do not
+  invent clipped aliases or paraphrases.  Terms not used records
+  recurring mistakes and is not an exhaustive ban list.  After
+  introducing a long Core term in a paragraph, use pronouns or
+  demonstratives ("it", "that window") instead of a shortened alias.
+- When no Emacs term or package term exists, use the Lisp symbol name,
+  a common technical term, or plain descriptive prose.  Ask the
+  maintainer before repeating an unlisted domain noun phrase or long
+  non-term phrase (two or more times, or in a heading, table, or
+  docstring), and do not introduce a new controlled term without the
+  maintainer's agreement.  Add agreed terms to Core terms; move
+  dropped terms to Terms not used with their replacement.
 - Keep term definitions in this file.  `README.md` uses the terms and
   adds inline explanations only when needed to use the package; do not
   redefine Emacs or common technical terms in parentheses, and do not

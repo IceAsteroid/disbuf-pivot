@@ -5,4 +5,5 @@ paths:
 
 # Changelog edits
 
-Read `docs/CHANGELOG_CONVENTION.md` before editing `CHANGELOG.md`.
+Read the Changelog section of `CONTRIBUTING.md` before editing
+`CHANGELOG.md`.
