@@ -221,7 +221,7 @@ This is the negation of `disbuf-pivot-window-utility-displayable-p'."
 This covers batch (`noninteractive'), an active minibuffer, keyboard
 macro execution (`executing-kbd-macro'), timers, process filters and
 sentinels, and recursive display during an open prompt, tab or frame
-creation, or consult preview."
+creation, or consult tab reader preview."
   (or noninteractive
       (active-minibuffer-window)
       executing-kbd-macro

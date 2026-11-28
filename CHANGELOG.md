@@ -96,6 +96,11 @@
 
 ### Internal Changes
 
+- Docs: sync Commentary, docstrings, and comments in `disbuf-pivot.el`
+  and `disbuf-pivot-window-utility.el` with the new Core terms
+  (`reuse-first caller function list`, `empty caller's function list`,
+  `unprompted display`, `reusable window`, and `consult tab reader`
+  preview).
 - Docs: define `display primitive`, `reuse-first caller function list`,
   `empty caller's function list`, `same-window conflict`, and
   `unprompted display` in `docs/DOCUMENTATION_CONVENTION.md` (moving

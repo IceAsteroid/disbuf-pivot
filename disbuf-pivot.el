@@ -13,12 +13,12 @@
 ;; `display-buffer-alist' entry at the front of the list for every
 ;; non-excluded buffer an earlier entry does not take.  It classifies
 ;; the effective intent (all 19 Emacs 31.1 `display-buffer-*'
-;; action functions, reuse-first chains such as
+;; action functions, reuse-first caller function lists such as
 ;; `display-buffer--other-frame-action', non-list ACTION values, and
 ;; dynamic `pop-up-frames' / `display-buffer-reuse-frames'): fixed-place
 ;; and uncovered functions are respected (returning nil),
 ;; `display-buffer-no-window' with `allow-no-window' returns `fail', tab
-;; and frame intents run the tab or frame prompt, silent reuse/same-window
+;; and frame intents run the tab or frame prompt, unprompted display
 ;; rules display directly with exact `window--display-buffer' TYPE
 ;; propagation, and all other regulated intents open the synchronous
 ;; dispatch prompt with header info, window labels, explicit split
@@ -52,7 +52,7 @@
 `auto' reuses the matching window without prompting.
 
 `ask' marks matching windows and shows the dispatch prompt with the
-preferred reuse window as the dispatch prompt default.
+preferred reusable window as the dispatch prompt default.
 
 Also applies to the `display-buffer-in-previous-window' fallback when
 no previous window is usable."
@@ -167,7 +167,7 @@ already displays a second window, and dropping
 (defconst dp-action--reuse-functions
   '(display-buffer-reuse-window
     display-buffer-reuse-mode-window)
-  "Action functions handled as reuse-first chains.")
+  "Action functions leading a reuse-first caller function list.")
 
 (defconst dp-action--relative-functions
   '(display-buffer-in-direction
@@ -1349,7 +1349,8 @@ fallback chain."
                             :action caller-intent)))))))
 
 (defun dp-action--handle-other-window (buffer alist)
-  "Handle empty-function `inhibit-same-window' intent for BUFFER and ALIST."
+  "Handle `inhibit-same-window' for an empty caller's function list.
+BUFFER and ALIST are the buffer and combined action alist."
   (let* ((reuse (dp-action--find-reuse-windows buffer alist))
          (preferred (car-safe reuse))
          (matches (cdr-safe reuse))
@@ -1428,7 +1429,7 @@ intent info and `Use caller intent'."
                    (and dp-action--action
                         (cons nil (cdr-safe dp-action--action)))))
               (dp-action--dispatch-by-functions buffer alist nil nil)))))
-       ;; Reuse-first chains (`display-buffer-reuse-window' / `reuse-mode-window').
+       ;; Reuse-first caller function lists.
        ((memq fn dp-action--reuse-functions)
         (let* ((exact-reuse (eq fn 'display-buffer-reuse-window))
                (found (if exact-reuse
