@@ -91,6 +91,15 @@
 
 ### Internal Changes
 
+- Docs: define `display primitive`, `reuse-first caller function list`,
+  `empty caller's function list`, `same-window conflict`, and
+  `unprompted display` in `docs/DOCUMENTATION_CONVENTION.md` (moving
+  `silent default` to Terms not used, clarifying `caller's fallback
+  chain`, and stating the column-naming pattern in `tab annotation
+  column`); fix term mismatches, document the horizontal layout
+  rationale, and restore `other-window` under `strategy` in
+  `docs/DESIGN_RULESET.md`; sync `TODO.md`, `README.md`, and
+  `CONTRIBUTING.md`.
 - Docs: add explicit term-enforcement rules to `AGENTS.md` and
   `docs/DOCUMENTATION_CONVENTION.md` (including `TODO.md` in scope,
   requiring exact Core terms with pronoun/demonstrative back-references,

@@ -15,9 +15,9 @@ user's explicit choice.
 `disbuf-pivot-action-mode` adds one entry to `display-buffer-alist`.
 For every non-excluded buffer an earlier entry does not take, the entry
 classifies the effective intent (covering all 19 Emacs 31.1
-`display-buffer-*` action functions, reuse-first chains such as
-`display-buffer--other-frame-action`, non-list `ACTION` values, and
-dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
+`display-buffer-*` action functions, reuse-first caller function lists
+such as `display-buffer--other-frame-action`, non-list `ACTION` values,
+and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
 
 - respects fixed-place requests (`display-buffer-in-side-window`,
   `display-buffer-in-atom-window`, `display-buffer-in-child-frame`) and
@@ -25,16 +25,16 @@ dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
 - returns `fail` without prompting for `display-buffer-no-window` when
   `allow-no-window` is non-nil (otherwise continues to any later
   function in the caller's function list or no preference);
-- handles reuse-first chains (`display-buffer-reuse-window` and
-  `display-buffer-reuse-mode-window`, honoring `reusable-frames`,
-  `reuse-indirect` including `'buffer` no-swap semantics, `mode`
-  defaulting to the buffer's `major-mode` with 4-tier priority,
-  `pop-up-frames`, and `display-buffer-reuse-frames`): when a reusable
-  window exists, `disbuf-pivot-reuse` (`auto` or `ask`) either reuses it
-  silently or opens the dispatch prompt (offering `"Reuse in frame
-  NAME"` when the preferred reuse window is on another frame); when none
-  exists, the classifier continues with the next function in the
-  caller's function list;
+- handles reuse-first caller function lists
+  (`display-buffer-reuse-window` and `display-buffer-reuse-mode-window`,
+  honoring `reusable-frames`, `reuse-indirect` including `'buffer`
+  no-swap semantics, `mode` defaulting to the buffer's `major-mode` with
+  4-tier priority, `pop-up-frames`, and `display-buffer-reuse-frames`):
+  when a reusable window exists, `disbuf-pivot-reuse` (`auto` or `ask`)
+  either reuses it via unprompted display or opens the dispatch prompt
+  (offering `"Reuse in frame NAME"` when the preferred reusable window
+  is on another frame); when none exists, the classifier continues with
+  the next function in the caller's function list;
 - runs the tab prompt or frame prompt for tab or frame actions
   (`display-buffer-in-tab`, `display-buffer-in-new-tab`,
   `display-buffer-pop-up-frame`, `display-buffer-use-some-frame`),
@@ -51,13 +51,14 @@ dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
   selected window cannot display;
 - regulates strategy, relative placement, `display-buffer-full-frame`
   (where window labels display normally without deleting other windows,
-  while `"Display full frame"` runs the caller's full-frame action),
+  while `"Display full frame"` runs `display-buffer-full-frame`),
   `display-buffer-in-previous-window` (dereferencing bound variable
   symbols in `previous-window` and consulting `disbuf-pivot-reuse` when
-  no previous window is usable), and empty-function `inhibit-same-window`
-  calls (including non-list `ACTION` such as `t` or `'other-window`,
-  keeping the selected window eligible and binding `inhibit-same-window`
-  to nil if chosen) through the synchronous dispatch prompt;
+  no previous window is usable), and `inhibit-same-window` calls with an
+  empty caller's function list (including non-list `ACTION` such as `t`
+  or `'other-window`, keeping the selected window eligible and binding
+  `inhibit-same-window` to nil if chosen) through the synchronous
+  dispatch prompt;
 - otherwise runs `disbuf-pivot-action-functions` (default: regulated
   `display-buffer-reuse-window`, regulated `display-buffer-same-window`,
   and `disbuf-pivot-action-choose-window`), propagating exact
@@ -107,8 +108,8 @@ is displayable.  The action returns nil in cannot-prompt contexts --
 batch (`noninteractive`), an active minibuffer, keyboard macro
 execution (`executing-kbd-macro`), timers, process filters and
 sentinels, and recursive display (during an open prompt, tab or frame
-creation, or consult preview) -- so later functions in Emacs's combined
-function list run.
+creation, or consult tab reader preview) -- so later functions in Emacs's
+combined function list run.
 
 `disbuf-pivot-tab-prompt-scope` is defined ahead of the upcoming
 tab-scope milestone.
@@ -234,8 +235,8 @@ Commentary.  The source files use `dp-` as a shorthand for
 - When no other window can display the buffer, the other-window prefix
   can use the selected window rather than fail.
 - The tests cover the action, the prefix commands, the tab and frame
-  targets, and the plain tab reader.  The consult preview is checked by
-  compilation and checkdoc, not by a full preview test.
+  targets, and the plain tab reader.  The consult tab reader preview is
+  checked by compilation and checkdoc, not by a full preview test.
 
 ## Development
 

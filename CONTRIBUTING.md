@@ -80,8 +80,8 @@ change.  Report what was verified and what was not.
   restores private buffers, and keystrokes can reach them.
 - Cite the file and line for a mechanism you read.  Mark a statement
   you have not checked as unverified.
-- The tests are under `test/`; the consult preview has no full preview
-  test.
+- The tests are under `test/`; the consult tab reader has no full
+  preview test.
 
 ## Dependency boundaries
 

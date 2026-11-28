@@ -39,6 +39,9 @@ entries below are this package's terms, grouped by concept.
   the built-in prefix commands to these commands.
 - **excluded buffer** — a buffer that matches
   `disbuf-pivot-exclude-conditions`; the package does not regulate it.
+- **display primitive** — `window--display-buffer` or an Emacs action
+  function that the package calls to display a buffer after deciding the
+  target or dispatch action.
 
 ### Window predicates
 
@@ -66,14 +69,23 @@ entries below are this package's terms, grouped by concept.
 ### Caller intent, effective intent, and action alist roles
 
 - **caller**, **caller's ACTION**, **caller's function list**,
-  **caller's action function**, **caller's fallback chain** — the
-  caller is the code that calls `display-buffer` (do not use the word
-  for code that shows the tab prompt).  The caller's ACTION is the
-  `ACTION` argument of the `display-buffer` call: a `(FUNCTIONS . ALIST)`
-  pair, `nil`, or a non-list value such as `t`.  Its `FUNCTIONS` are the
-  caller's function list (one function or a list); each function in it
-  is a caller's action function; the functions after the primary one
-  form the caller's fallback chain.
+  **caller's action function**, **caller's fallback chain**,
+  **reuse-first caller function list**,
+  **empty caller's function list** — the caller is the code that calls
+  `display-buffer` (do not use the word for code that shows the tab
+  prompt).  The caller's ACTION is the `ACTION` argument of the
+  `display-buffer` call: a `(FUNCTIONS . ALIST)` pair, `nil`, or a
+  non-list value such as `t`.  Its `FUNCTIONS` are the caller's
+  function list (one function or a list); each function in it is a
+  caller's action function; the functions after the primary one form the
+  caller's fallback chain (tried in order when earlier functions return
+  nil).  A reuse-first caller function list is a caller's function list
+  whose leading function is `display-buffer-reuse-window` or
+  `display-buffer-reuse-mode-window`.  An empty caller's function list
+  has no action functions (from `ACTION` `nil`, `(nil . ALIST)`, a
+  non-list `ACTION` such as `t` or `'other-window` cleared by
+  `display-buffer`, or after stepping past an inapplicable
+  `display-buffer-no-window`).
 - **caller intent**, **effective intent**, **intent class**,
   **effect**, **caller intent info** — the caller intent is what the
   caller's ACTION alone asks for.  The effective intent is what the
@@ -93,6 +105,9 @@ entries below are this package's terms, grouped by concept.
   ACTION alone: its primary intent, the effects of its primary intent
   and the caller's action alist entries, and the caller's fallback chain
   (for a package prefix command, the user's prefix request).
+- **same-window conflict** — a `display-buffer` call whose effective
+  action function is `display-buffer-same-window` while
+  `inhibit-same-window` is non-nil in the combined action alist.
 - **source label**, **source-labeled entries**, **window fact** — a
   source label is the short label used in the dispatch prompt menu when
   an action alist entry comes from an action other than the caller's
@@ -132,8 +147,8 @@ entries below are this package's terms, grouped by concept.
   default is the window or dispatch action offered as the default
   choice with its key (or none when no default applies); accepting it
   means pressing that key.  The chosen window is the window the user
-  chooses through a prompt or split action (a silent default is not a
-  chosen window).
+  chooses through a prompt or split action (a window displayed by
+  unprompted display is not a chosen window).
 - **window label**, **window label scope** — a window label is a key
   drawn on a window by the dispatch prompt and repeated in the Windows
   group with the same face (`disbuf-pivot-eligible-label` or
@@ -198,18 +213,24 @@ entries below are this package's terms, grouped by concept.
   **tab history candidate** — the tab candidate annotation is the text
   the package (not Marginalia) appends to a tab candidate; a tab
   annotation column is one field in it (state, frame, window count,
-  group, or buffer).  A tab history candidate is a name from tab
-  history matching no offered existing tab in the current prompt,
-  marked `(closed)` relative to that prompt's scope.
+  group, or buffer; name a specific one as the frame column, buffer
+  column, etc., of a tab candidate annotation).  A tab history candidate
+  is a name from tab history matching no offered existing tab in the
+  current prompt, marked `(closed)` relative to that prompt's scope.
 
 ### Outcomes and contexts
 
-- **cannot prompt**, **no prompt** — the package cannot prompt in
-  contexts where interactive input is impossible (batch, active
-  minibuffer, timer, process filter, keyboard macro, or recursive
-  display); in those contexts the action returns nil.  No prompt means
-  the rule displays without asking (or returns nil in a cannot-prompt
-  context).  Use "no prompt" in tables and "do not prompt" in prose.
+- **cannot prompt**, **no prompt**, **unprompted display** — the
+  package cannot prompt in contexts where interactive input is
+  impossible (batch, active minibuffer, timer, process filter, keyboard
+  macro, or recursive display); in those contexts the action returns
+  nil.  No prompt means the rule displays without asking (or returns nil
+  in a cannot-prompt context).  Use "no prompt" in tables and "do not
+  prompt" in prose.  An unprompted display is the package displaying a
+  buffer in a window under a no prompt rule without asking the user
+  (such as automatic reuse under `disbuf-pivot-reuse`, a displayable
+  `display-buffer-same-window`, or a same-window conflict under
+  `disbuf-pivot-same-window-conflict`).
 - **abort**, **nil choice**, **failure after the choice** — an abort
   (`C-g`, via `quit`) ends the display without running later functions
   in the combined function list; the leave-undisplayed outcome (`fail`)
@@ -307,6 +328,7 @@ prose.
 - split rule — name `disbuf-pivot-window-utility-split-p` and its
   options (not consulted by the redesigned core).
 - no-prompt — use **no prompt**.
+- silent default — use **unprompted display**.
 - workspace — use **window**, or name the function that returns it.
 - editing window — say **displayable window**, or "the most recently
   used displayable window."

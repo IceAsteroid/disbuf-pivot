@@ -27,8 +27,8 @@ section 11):
    `disbuf-pivot-mode-line-help`, and automatic splitting from core
    (keeping a compatibility bridge for `disbuf-pivot-prefix.el` until
    step 5 removes the legacy split helper and prefix select option).
-3. [x] Effective-intent classifier (reuse-first chains like `C-x 5 b`,
-   non-list `ACTION` / dynamic `pop-up-frames` /
+3. [x] Effective-intent classifier (reuse-first caller function lists
+   like `C-x 5 b`, non-list `ACTION` / dynamic `pop-up-frames` /
    `display-buffer-reuse-frames`), `dp-action--run` regulated dispatch
    for `display-buffer-reuse-window` and `display-buffer-same-window`,
    `window--display-buffer` `TYPE` propagation (`'reuse` / `'window` /
@@ -41,9 +41,9 @@ section 11):
 4. Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, prompt string
    `"Switch or create tab: "` with scope suffixes and caller tab
    prompts, reusable tab candidates, single-evaluation `tab-name` /
-   `tab-group`, `tab-bar-show` enabling, frame tab annotation column,
-   scope-relative `(closed)` tab history candidates, no out-of-frame
-   preview in the consult tab reader), tab prompt default / frame prompt
+   `tab-group`, `tab-bar-show` enabling, the frame column of tab
+   candidate annotations, scope-relative `(closed)` tab history
+   candidates, no out-of-frame preview in the consult tab reader), tab prompt default / frame prompt
    default rules, existing-vs-new target placement paths (existing
    target -> dispatch prompt; new target -> selected window with no
    dispatch prompt), and Commentary/docstring term cleanup in
