@@ -75,21 +75,22 @@ with `inhibit-same-window' bound to `nil'."
 (defcustom dp-header-info t
   "Which parts of header info appear in the dispatch prompt menu header.
 
-`t' shows all three parts (`caller-intent', `source-entries', and
-`window-facts') whenever non-empty.
+`t' shows all four parts (`caller-intent', `source-entries',
+`placement-path', and `window-facts') whenever non-empty.
 
 `nil' hides all header info.
 
-A list containing any subset of `caller-intent', `source-entries', and
-`window-facts' shows only the listed parts.
+A list containing any subset of `caller-intent', `source-entries',
+`placement-path', and `window-facts' shows only the listed parts.
 
-The dispatch prompt default is always shown when present, regardless
-of this option."
+The dispatch prompt default is always shown (`Default: (None)' when none
+applies), regardless of this option."
   :type '(choice (const :tag "Show all header info" t)
                  (const :tag "Hide header info" nil)
                  (set :tag "Selected parts"
                       (const :tag "Caller intent info" caller-intent)
                       (const :tag "Source-labeled entries" source-entries)
+                      (const :tag "Placement path" placement-path)
                       (const :tag "Window facts" window-facts)))
   :group 'disbuf-pivot)
 
@@ -649,11 +650,15 @@ such as `direction' and `previous-window'."
                 (mapconcat #'identity descs ", "))))))
 
 (defun dp-action--build-header-info
-    (primary-phrase caller-fns alist &optional window-facts include-inhibit-same)
+    (primary-phrase caller-fns alist
+                    &optional window-facts include-inhibit-same
+                    placement-path)
   "Build the `:header-info' plist for the dispatch prompt menu header.
 PRIMARY-PHRASE and CALLER-FNS form caller intent info, ALIST supplies
 non-caller source-labeled entries (including `inhibit-same-window' when
-INCLUDE-INHIBIT-SAME is non-nil), and WINDOW-FACTS lists layout facts."
+INCLUDE-INHIBIT-SAME is non-nil), PLACEMENT-PATH names the chosen frame
+or tab target when a prior prompt ran, and WINDOW-FACTS lists layout
+facts."
   (let ((caller-str (dp-action--format-caller-intent-info
                      primary-phrase caller-fns alist))
         (src-list (dp-action--format-source-entries
@@ -661,6 +666,7 @@ INCLUDE-INHIBIT-SAME is non-nil), and WINDOW-FACTS lists layout facts."
         (facts (delq nil window-facts)))
     (list :caller-intent caller-str
           :source-entries src-list
+          :placement-path placement-path
           :window-facts facts)))
 
 ;;; Display execution helpers and failure-after-choice handling
@@ -840,9 +846,13 @@ semantics apply (used by `display-buffer-reuse-window', not
                                      (buffer-name (window-buffer preferred)))
                       :action 'reuse-other-frame))
                (caller-fns
-                '(:label "Use caller intent" :action caller-intent))))
+                '(:label "Use caller intent" :action caller-intent))
+               (t
+                '(:label "Use caller intent"
+                  :action nil
+                  :inactive-reason "caller supplied no action functions"))))
              (default-spec (if eligible-in-scope
-                               (list :window preferred)
+                               (list :window preferred :role "reuse")
                              '(:action reuse-other-frame)))
              (fact (dp-action--format-window-list-fact matches))
              (header (dp-action--build-header-info
@@ -1000,6 +1010,11 @@ a cannot-prompt context."
                         (dp-window-utility-choose-tab-window
                          alist buffer
                          :sources sources
+                         :caller-action
+                         '(:label "Use caller intent"
+                           :action nil
+                           :inactive-reason
+                           "tab or frame target already chosen")
                          :initial-feedback fb))))
             (pcase (plist-get res :action)
               ('window
@@ -1221,8 +1236,12 @@ returns `nil'.  `disbuf-pivot-action-select' controls post-choice window
 selection."
   (let* ((answering (selected-window))
          (caller-fns (dp-action--functions dp-action--action))
-         (caller-action (when caller-fns
-                          '(:label "Use caller intent" :action caller-intent)))
+         (caller-action
+          (if caller-fns
+              '(:label "Use caller intent" :action caller-intent)
+            '(:label "Use caller intent"
+              :action nil
+              :inactive-reason "caller supplied no action functions")))
          (reuse (dp-action--find-reuse-windows buffer alist))
          (facts (delq nil
                       (list (when reuse
@@ -1243,15 +1262,21 @@ selection."
   "Handle `display-buffer-same-window' intent for BUFFER, ALIST, CALLER-FNS.
 PRIMARY-PHRASE defaults to `\"same window\"' when omitted.  REMAINING is
 the suffix of the caller's function list starting at
-`display-buffer-same-window'; omit \"Use caller intent\" when no later
-function follows in the caller's fallback chain."
+`display-buffer-same-window'; when no later function follows in the
+caller's fallback chain, mark \"Use caller intent\" inactive with its
+rationale."
   (let* ((win (selected-window))
          (displayable (dp-window-utility-displayable-p win buffer))
          (inhibit-same (alist-get 'inhibit-same-window alist))
          (phrase (or primary-phrase "same window"))
-         (caller-action
-          (when (cdr (or remaining caller-fns))
-            '(:label "Use caller intent" :action caller-intent))))
+         (has-fallback (and (cdr (or remaining caller-fns)) t))
+         (make-caller-action
+          (lambda (reason)
+            (if has-fallback
+                '(:label "Use caller intent" :action caller-intent)
+              (list :label "Use caller intent"
+                    :action nil
+                    :inactive-reason reason)))))
     (cond
      ;; Clean same-window: selected displayable and not inhibited.
      ((and displayable (not inhibit-same))
@@ -1275,8 +1300,10 @@ function follows in the caller's fallback chain."
             (dp-action--prompt-and-display
              buffer alist
              :header-info header
-             :default (list :window win)
-             :caller-action caller-action
+             :default (list :window win :role "same window")
+             :caller-action
+             (funcall make-caller-action
+                      "inhibit-same-window conflicts with display-buffer-same-window")
              :initial-feedback conflict-msg)))
          (t
           (let ((header (dp-action--build-header-info
@@ -1285,7 +1312,9 @@ function follows in the caller's fallback chain."
             (dp-action--prompt-and-display
              buffer alist
              :header-info header
-             :caller-action caller-action
+             :caller-action
+             (funcall make-caller-action
+                      "selected window cannot display and inhibit-same-window is set")
              :initial-feedback conflict-msg))))))
      ;; Selected window undisplayable, no inhibit-same-window.
      (t
@@ -1295,12 +1324,15 @@ function follows in the caller's fallback chain."
         (dp-action--prompt-and-display
          buffer alist
          :header-info header
-         :caller-action caller-action))))))
+         :caller-action
+         (funcall make-caller-action "selected window cannot display")))))))
 
-(defun dp-action--handle-previous-window (buffer alist caller-fns &optional primary-phrase)
+(defun dp-action--handle-previous-window
+    (buffer alist caller-fns &optional primary-phrase remaining)
   "Handle `display-buffer-in-previous-window' for BUFFER, ALIST, CALLER-FNS.
 PRIMARY-PHRASE overrides the primary intent phrase when reached via a
-fallback chain."
+fallback chain.  REMAINING is the suffix of the caller's function list
+starting at `display-buffer-in-previous-window'."
   (let* ((prev (dp-action--find-previous-windows buffer alist))
          (phrase (or primary-phrase
                      (dp-action--function-effect-phrase
@@ -1325,7 +1357,7 @@ fallback chain."
                         :action 'reuse-other-frame))
                  (t '(:label "Use caller intent" :action caller-intent))))
                (default-spec (if eligible-in-scope
-                                 (list :window preferred)
+                                 (list :window preferred :role "previous window")
                                '(:action reuse-other-frame)))
                (header (dp-action--build-header-info
                         phrase caller-fns alist nil t)))
@@ -1339,14 +1371,21 @@ fallback chain."
       (if-let* ((reuse (dp-action--find-reuse-windows buffer alist)))
           (dp-action--handle-reuse-match
            buffer alist (car reuse) (cdr reuse) phrase caller-fns t)
-        (let ((header (dp-action--build-header-info
-                       phrase caller-fns alist nil t)))
+        (let* ((has-fallback (and (cdr (or remaining caller-fns)) t))
+               (header (dp-action--build-header-info
+                        phrase caller-fns alist nil t)))
           (dp-action--prompt-and-display
            buffer alist
            :header-info header
-           :default '(:action caller-intent)
-           :caller-action '(:label "Use caller intent"
-                            :action caller-intent)))))))
+           :default (when has-fallback
+                      (list :action 'caller-intent :effect phrase))
+           :caller-action
+           (if has-fallback
+               '(:label "Use caller intent" :action caller-intent)
+             '(:label "Use caller intent"
+               :action nil
+               :inactive-reason
+               "no previous or reusable window is available"))))))))
 
 (defun dp-action--handle-other-window (buffer alist)
   "Handle `inhibit-same-window' for an empty caller's function list.
@@ -1374,9 +1413,9 @@ BUFFER and ALIST are the buffer and combined action alist."
            (t '(:label "Use caller intent" :action caller-intent))))
          (default-spec
           (cond
-           (eligible-in-scope (list :window preferred))
+           (eligible-in-scope (list :window preferred :role "reuse"))
            (preferred '(:action reuse-other-frame))
-           (t '(:action caller-intent))))
+           (t '(:action caller-intent :effect "other window"))))
          (facts (when matches
                   (list (dp-action--format-window-list-fact matches))))
          (header (dp-action--build-header-info
@@ -1399,7 +1438,7 @@ BUFFER and ALIST are the buffer and combined action alist."
 FULL-FNS is the caller's complete function list, preserved for caller
 intent info and `Use caller intent'."
   (if (null remaining)
-      ;; Section 3 step 4: empty caller function list.
+      ;; Section 3 step 4: empty caller's function list.
       (cond
        ((window--pop-up-frames alist)
         (dp-action--frame buffer alist))
@@ -1449,8 +1488,10 @@ intent info and `Use caller intent'."
               (dp-action--prompt-and-display
                buffer alist
                :header-info header
-               :caller-action '(:label "Use caller intent"
-                                :action caller-intent)))))))
+               :caller-action
+               '(:label "Use caller intent"
+                 :action nil
+                 :inactive-reason "no window displays the buffer")))))))
        ;; Tab intent.
        ((memq fn dp-action--tab-functions)
         (car-safe (dp-action-tab buffer alist)))
@@ -1463,7 +1504,8 @@ intent info and `Use caller intent'."
          buffer alist full-fns primary-phrase remaining))
        ;; Previous-window strategy.
        ((eq fn 'display-buffer-in-previous-window)
-        (dp-action--handle-previous-window buffer alist full-fns primary-phrase))
+        (dp-action--handle-previous-window
+         buffer alist full-fns primary-phrase remaining))
        ;; Full-frame strategy.
        ((eq fn 'display-buffer-full-frame)
         (let ((header (dp-action--build-header-info
@@ -1482,12 +1524,14 @@ intent info and `Use caller intent'."
                 (or (eq fn 'display-buffer-use-some-window)
                     (cl-some (lambda (f) (memq f dp-action--reuse-functions))
                              full-fns)))
+               (eff-phrase (dp-action--function-effect-phrase
+                            fn (cdr-safe dp-action--action)))
                (header (dp-action--build-header-info
                         primary-phrase full-fns alist nil include-inhibit)))
           (dp-action--prompt-and-display
            buffer alist
            :header-info header
-           :default '(:action caller-intent)
+           :default (list :action 'caller-intent :effect eff-phrase)
            :caller-action '(:label "Use caller intent"
                             :action caller-intent))))))))
 

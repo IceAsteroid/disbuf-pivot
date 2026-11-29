@@ -169,17 +169,19 @@
   (it "controls header info with disbuf-pivot-header-info while always showing dispatch prompt default"
     (let ((info '(:caller-intent "Caller (xref-jump): direction right"
                   :source-entries ("base action: dedicated")
+                  :placement-path "frame \"F2\" > tab \"work\""
                   :window-facts ("selected window cannot display")))
-          (default-str "[M-c] Use caller intent"))
-      ;; t shows all three parts + default
+          (default-str "[M-c] Use caller intent (direction right)"))
+      ;; t shows all four parts (with Path: and Fact: prefixes) + default
       (let* ((dp-header-info t)
              (text (mapconcat #'identity
                               (dp-window-utility--format-header 80 info default-str)
                               "\n")))
         (expect text :to-match "Caller (xref-jump)")
         (expect text :to-match "base action: dedicated")
-        (expect text :to-match "selected window cannot display")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent"))
+        (expect text :to-match "Path: frame \"F2\" > tab \"work\"")
+        (expect text :to-match "Fact: selected window cannot display")
+        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
       ;; nil hides header info, keeps dispatch prompt default
       (let* ((dp-header-info nil)
              (text (mapconcat #'identity
@@ -187,17 +189,70 @@
                               "\n")))
         (expect text :not :to-match "xref-jump")
         (expect text :not :to-match "base action")
-        (expect text :not :to-match "selected window")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent"))
+        (expect text :not :to-match "Path:")
+        (expect text :not :to-match "Fact:")
+        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
       ;; subset list shows only requested parts + default
-      (let* ((dp-header-info '(window-facts))
+      (let* ((dp-header-info '(placement-path window-facts))
              (text (mapconcat #'identity
                               (dp-window-utility--format-header 80 info default-str)
                               "\n")))
         (expect text :not :to-match "xref-jump")
         (expect text :not :to-match "base action")
-        (expect text :to-match "selected window cannot display")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent"))))
+        (expect text :to-match "Path: frame \"F2\" > tab \"work\"")
+        (expect text :to-match "Fact: selected window cannot display")
+        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
+      ;; nil default still renders Default: (None) in shadow even when dp-header-info is nil
+      (let* ((dp-header-info nil)
+             (lines (dp-window-utility--format-header 80 info nil))
+             (line (car lines))
+             (pos (string-match "(None)" line)))
+        (expect line :to-equal "Default: (None)")
+        (expect pos :to-be-truthy)
+        (expect (get-text-property pos 'face line) :to-be 'shadow))))
+
+  (it "always renders Window settings with (None) when empty and formats Default roles/effects"
+    (let* ((win (selected-window))
+           (win-entries (list (list :window win :label "1"
+                                    :buffer-name "main.el"
+                                    :eligible t :splittable t)))
+           (caller-active '(:key-label "M-c" :label "Use caller intent"
+                            :action caller-intent :active t))
+           (caller-inactive '(:key-label "M-c" :label "Use caller intent"
+                              :action nil :active nil
+                              :inactive-reason "caller supplied no action functions"))
+           (groups (dp-window-utility--build-groups
+                    win-entries nil caller-inactive nil
+                    '(:key-label "M-b" :label "Bypass pivot") nil nil)))
+      ;; Three groups always present; Window settings shows (None) in shadow
+      (expect (length groups) :to-be 3)
+      (let ((set-group (nth 2 groups)))
+        (expect (car set-group) :to-equal "Window settings")
+        (expect (nth 1 set-group) :to-equal "(None)")
+        (expect (get-text-property 0 'face (nth 1 set-group)) :to-be 'shadow))
+      ;; Inactive M-c in Dispatch actions uses dp-inactive-key
+      (let* ((act-group (nth 1 groups))
+             (mc-line (cl-find-if (lambda (s) (string-match-p "\\[M-c\\]" s))
+                                  act-group)))
+        (expect mc-line :to-be-truthy)
+        (expect (get-text-property (string-match "\\[M-c\\]" mc-line)
+                                   'face mc-line)
+                :to-be 'dp-inactive-key))
+      ;; Default formatting with parenthetical role/effect, and nil for inactive M-c
+      (expect (substring-no-properties
+               (dp-window-utility--resolve-default-desc
+                (list :window win :role "selected window")
+                win-entries caller-active))
+              :to-equal "[1] main.el (selected window)")
+      (expect (substring-no-properties
+               (dp-window-utility--resolve-default-desc
+                '(:action caller-intent :effect "direction right")
+                win-entries caller-active))
+              :to-equal "[M-c] Use caller intent (direction right)")
+      (expect (dp-window-utility--resolve-default-desc
+               '(:action caller-intent :effect "direction right")
+               win-entries caller-inactive)
+              :to-be nil)))
 
   (it "renders responsive 3/2/1-column layouts with logical hanging-indent wrapping"
     (let* ((groups '(("Windows" "[1] very-long-buffer-name-example.el")
@@ -786,10 +841,10 @@
               (expect (plist-get res :action) :to-be 'split)
               (setq w-new (plist-get res :window)))
             ;; In main mode, dedicated w1 was ineligible; in split-target mode, it is splittable!
-            (expect w1-face-main :to-be 'dp-ineligible-label)
-            (expect w1-face-split :to-be 'dp-eligible-label)
+            (expect w1-face-main :to-be 'dp-inactive-key)
+            (expect w1-face-split :to-be 'dp-active-key)
             ;; Side window remains ineligible in split-target mode
-            (expect w-side-face-split :to-be 'dp-ineligible-label)
+            (expect w-side-face-split :to-be 'dp-inactive-key)
             ;; Rejection reason was NOT wiped out by the next read prompt
             (expect prompt-after-reject :to-match "cannot split \\*split-ui-side\\* (side window)"))
         (when (window-live-p w-new) (delete-window w-new))
@@ -799,6 +854,60 @@
         (kill-buffer ded-buf)
         (kill-buffer side-buf)
         (kill-buffer target))))
+
+  (it "shows inactive M-c with dp-inactive-key and echoes rationale on press while keeping prompt open"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (buf (get-buffer-create "*inactive-mc*"))
+           (step 0)
+           (mc-face nil)
+           (win-settings-text nil)
+           (default-text nil)
+           (prompt-after-mc nil)
+           (msgs nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'message)
+                     (lambda (fmt &rest args)
+                       (push (apply #'format fmt args) msgs)))
+                    ((symbol-function 'dp-window-utility--read-key-vector)
+                     (lambda (_keymap &optional prompt)
+                       (setq step (1+ step))
+                       (pcase step
+                         (1
+                          (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                            (with-current-buffer mbuf
+                              (let ((txt (buffer-string)))
+                                (setq win-settings-text txt
+                                      default-text txt))
+                              (goto-char (point-min))
+                              (when (search-forward "[M-c]" nil t)
+                                (setq mc-face (get-text-property (match-beginning 0) 'face)))))
+                          (kbd "M-c"))
+                         (2
+                          (setq prompt-after-mc prompt)
+                          [?1])))))
+            (let ((res (dp-window-utility-dispatch-prompt
+                        buf nil
+                        :caller-action
+                        '(:label "Use caller intent"
+                          :action nil
+                          :inactive-reason "tab or frame target already chosen"))))
+              (expect (plist-get res :action) :to-be 'window)
+              (expect (plist-get res :window) :to-be w1)
+              (expect step :to-be 2)
+              (expect mc-face :to-be 'dp-inactive-key)
+              (expect win-settings-text :to-match "Window settings")
+              (expect win-settings-text :to-match "(None)")
+              (expect default-text :to-match "Default: (None)")
+              (expect prompt-after-mc
+                      :to-match "inactive (tab or frame target already chosen)")
+              (expect (cl-some
+                       (lambda (m)
+                         (string-match-p "inactive (tab or frame target already chosen)" m))
+                       msgs)
+                      :to-be-truthy)))
+        (kill-buffer buf))))
 
   (it "preserves scrolled menu window-start AND window-point across toggle refreshes"
     (delete-other-windows)

@@ -64,7 +64,8 @@ and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
   and `disbuf-pivot-action-choose-window`), propagating exact
   `window--display-buffer` `TYPE` values (`'reuse`, `'window`, `'tab`,
   `'frame`), showing formatted header info (`Caller (<category>): ...`,
-  source-labeled entries, and window facts), and recovering cleanly from
+  source-labeled entries, `Path: ...` when a prior frame prompt or tab
+  prompt ran, and `Fact: ...` window facts), and recovering cleanly from
   failure after the choice (re-prompting on dead windows, frames, or
   vanished tabs; reporting and returning `fail` when a display primitive
   returns nil; propagating errors).
@@ -73,16 +74,19 @@ and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
 `disbuf-pivot-action-select` (default `auto`) says whether the window
 chosen with the dispatch prompt is selected.  The dispatch prompt draws
 window labels on every window in the window label scope
-(`disbuf-pivot-eligible-label` and `disbuf-pivot-ineligible-label`
-faces) and shows the dispatch prompt menu directly via
+(`disbuf-pivot-active-key` and `disbuf-pivot-inactive-key` faces) and
+shows the dispatch prompt menu directly via
 `display-buffer-in-side-window` with three responsive, logically wrapped
-groups (`Windows`, `Dispatch actions`, and `Window settings`), governed
-by `disbuf-pivot-window-keys` (digits `1`–`9` by default with uniform
-fixed-width multi-key overflow), `disbuf-pivot-split-actions` (`b` Split
-below, `r` Split right, `f` Split fair; splits a sole splittable window
-immediately or reads a splittable target when more than one exists),
-`disbuf-pivot-header-info` (always showing the dispatch prompt default
-when present), `disbuf-pivot-menu-min-column-width` (`20`), and
+dispatch prompt menu groups (`Windows`, `Dispatch actions`, and `Window
+settings`, showing `(None)` in `Window settings` when no window-setting
+entry applies), governed by `disbuf-pivot-window-keys` (digits `1`–`9`
+by default with uniform fixed-width multi-key overflow),
+`disbuf-pivot-split-actions` (`b` Split below, `r` Split right, `f`
+Split fair; splits a sole splittable window immediately or reads a
+splittable target when more than one exists),
+`disbuf-pivot-header-info` (always showing `Default:` with a
+parenthetical role or effect, or `Default: (None)` when none applies),
+`disbuf-pivot-menu-min-column-width` (`20`), and
 `disbuf-pivot-menu-min-height` (`5`).  Tall menus scroll via standard
 Emacs `scroll-other-window` / `scroll-other-window-down` bindings
 without changing `selected-window`; frames below the minimum width or
@@ -90,8 +94,11 @@ height keep window labels drawn and fall back to a compact echo-area
 prompt.  Present window-setting entries (`dedicated`,
 `window-parameters`, `preserve-size`, `window-height`, `window-width`,
 `window-size`) get fixed `M-1`..`M-6` toggles plus `M-0` (`All`),
-shadowing disabled entries locally with `(KEY . nil)`.  `M-c` runs the
-caller's function list under a recursion guard, `M-n` leaves the buffer
+shadowing disabled entries locally with `(KEY . nil)`.  `M-c` (`"Use
+caller intent"`) is always shown in the dispatch action group — running
+the caller's function list under a recursion guard when active, or
+remaining visible with `disbuf-pivot-inactive-key` and reporting the
+rationale in the echo area when unexecutable.  `M-n` leaves the buffer
 undisplayed (`fail`, when `allow-no-window` is non-nil), `M-b` bypasses
 the pivot (nil choice), and `C-g` aborts without running later action
 functions.

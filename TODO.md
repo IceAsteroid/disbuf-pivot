@@ -38,7 +38,7 @@ section 11):
    caller intent"` under recursion guard, header info formatting
    (`Caller (<category>): ...`, source-labeled entries, window facts),
    and Section 10 failure-after-choice handling.
-3b. Pre-Milestone-4 dispatch prompt menu polish: rename
+3b. [x] Pre-Milestone-4 dispatch prompt menu polish: rename
    `disbuf-pivot-eligible-label` / `disbuf-pivot-ineligible-label` to
    `disbuf-pivot-active-key` / `disbuf-pivot-inactive-key`; always show
    `[M-c] Use caller intent` (dimmed with echo-area rationale when

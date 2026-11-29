@@ -55,9 +55,9 @@
       (expect (member '(dp-tab-bar custom-group) members) :to-be-truthy)
       (expect (member '(dp-prefix custom-group) members) :to-be-truthy)))
 
-  (it "defines the eligible and ineligible window label faces"
-    (expect (facep 'dp-eligible-label) :to-be-truthy)
-    (expect (facep 'dp-ineligible-label) :to-be-truthy))
+  (it "defines the active and inactive dispatch prompt key faces"
+    (expect (facep 'dp-active-key) :to-be-truthy)
+    (expect (facep 'dp-inactive-key) :to-be-truthy))
 
   (it "splits fairly by aspect ratio, falls back on tight axes, and handles dedicated windows"
     (delete-other-windows)

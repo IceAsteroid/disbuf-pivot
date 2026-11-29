@@ -103,14 +103,14 @@ back to a compact echo-area prompt while keeping window labels."
                            (and (integerp value) (> value 0))))
   :group 'disbuf-pivot)
 
-(defface dp-eligible-label
+(defface dp-active-key
   '((t :inherit (bold font-lock-keyword-face)))
-  "Face for eligible window labels in the dispatch prompt."
+  "Face for active dispatch prompt keys."
   :group 'disbuf-pivot)
 
-(defface dp-ineligible-label
+(defface dp-inactive-key
   '((t :inherit shadow))
-  "Face for ineligible window labels in the dispatch prompt."
+  "Face for inactive dispatch prompt keys."
   :group 'disbuf-pivot)
 
 (defvar dp-window-utility--in-prompt nil
@@ -484,8 +484,8 @@ window label remains visible at the top-left of WIN."
 (defun dp-window-utility--create-overlays (window-entries &optional split-mode)
   "Create window-label overlays for WINDOW-ENTRIES.
 When SPLIT-MODE is non-nil, highlight splittable windows with
-`disbuf-pivot-eligible-label' and unsplittable windows with
-`disbuf-pivot-ineligible-label'; otherwise highlight eligible windows."
+`disbuf-pivot-active-key' and unsplittable windows with
+`disbuf-pivot-inactive-key'; otherwise highlight eligible windows."
   (let ((overlays nil))
     (dolist (entry window-entries)
       (let ((win (plist-get entry :window)))
@@ -498,8 +498,8 @@ When SPLIT-MODE is non-nil, highlight splittable windows with
                  (face (if (if split-mode
                                (plist-get entry :splittable)
                              (plist-get entry :eligible))
-                           'dp-eligible-label
-                         'dp-ineligible-label))
+                           'dp-active-key
+                         'dp-inactive-key))
                  (text (concat (when (> pad 0) (make-string pad ?\s))
                                (propertize (format "[%s]" label) 'face face)))
                  (ov (make-overlay pos pos buf)))
@@ -604,8 +604,10 @@ non-empty list of strings."
 (defun dp-window-utility--format-header (width header-info default-desc)
   "Format the dispatch prompt menu header lines wrapped to WIDTH.
 HEADER-INFO is a plist with optional `:caller-intent', `:source-entries',
-and `:window-facts'.  DEFAULT-DESC is the dispatch prompt default string
-and is always shown when non-nil regardless of `disbuf-pivot-header-info'."
+`:placement-path', and `:window-facts'.  DEFAULT-DESC is the dispatch
+prompt default string; `Default:' is always shown regardless of
+`disbuf-pivot-header-info' (as `Default: (None)' when DEFAULT-DESC is
+nil or empty)."
   (let ((raw-lines nil))
     (when (dp-window-utility--header-part-enabled-p 'caller-intent)
       (when-let* ((caller (plist-get header-info :caller-intent)))
@@ -615,13 +617,26 @@ and is always shown when non-nil regardless of `disbuf-pivot-header-info'."
       (dolist (src (plist-get header-info :source-entries))
         (when (and (stringp src) (not (string-empty-p src)))
           (push src raw-lines))))
+    (when (dp-window-utility--header-part-enabled-p 'placement-path)
+      (when-let* ((path (plist-get header-info :placement-path)))
+        (when (and (stringp path) (not (string-empty-p path)))
+          (push (if (string-prefix-p "Path: " path)
+                    path
+                  (concat "Path: " path))
+                raw-lines))))
     (when (dp-window-utility--header-part-enabled-p 'window-facts)
       (dolist (fact (plist-get header-info :window-facts))
         (when (and (stringp fact) (not (string-empty-p fact)))
-          (push fact raw-lines))))
-    (when (and (stringp default-desc) (not (string-empty-p default-desc)))
-      (push (concat (propertize "Default: " 'face 'bold) default-desc)
-            raw-lines))
+          (push (if (string-prefix-p "Fact: " fact)
+                    fact
+                  (concat "Fact: " fact))
+                raw-lines))))
+    (push (concat (propertize "Default: " 'face 'bold)
+                  (if (and (stringp default-desc)
+                           (not (string-empty-p default-desc)))
+                      default-desc
+                    (propertize "(None)" 'face 'shadow)))
+          raw-lines)
     (let ((wrapped nil))
       (dolist (line (nreverse raw-lines))
         (setq wrapped
@@ -634,15 +649,15 @@ and is always shown when non-nil regardless of `disbuf-pivot-header-info'."
 (defun dp-window-utility--build-groups
     (window-entries split-entries caller-entry leave-entry bypass-entry
                     toggles toggle-all-key &optional split-mode)
-  "Build the dispatch prompt menu groups as a list of line lists.
+  "Build the three dispatch prompt menu groups as a list of line lists.
 WINDOW-ENTRIES populates the Windows group; SPLIT-ENTRIES, CALLER-ENTRY,
 LEAVE-ENTRY, and BYPASS-ENTRY populate the Dispatch actions group;
-TOGGLES and TOGGLE-ALL-KEY populate the optional Window settings group
-when TOGGLES is non-nil.  When SPLIT-MODE is non-nil, highlight Windows
-group labels by `:splittable' instead of `:eligible'."
+TOGGLES and TOGGLE-ALL-KEY populate the Window settings group (which
+shows `(None)' when TOGGLES is nil).  When SPLIT-MODE is non-nil,
+highlight Windows group labels by `:splittable' instead of `:eligible'."
   (let ((win-lines (list (propertize "Windows" 'face 'bold)))
         (act-lines (list (propertize "Dispatch actions" 'face 'bold)))
-        (set-lines nil))
+        (set-lines (list (propertize "Window settings" 'face 'bold))))
     ;; Group 1: Windows
     (dolist (entry window-entries)
       (let* ((label (plist-get entry :label))
@@ -651,8 +666,8 @@ group labels by `:splittable' instead of `:eligible'."
              (face (if (if split-mode
                            (plist-get entry :splittable)
                          (plist-get entry :eligible))
-                       'dp-eligible-label
-                     'dp-ineligible-label)))
+                       'dp-active-key
+                     'dp-inactive-key)))
         (push (concat (propertize (format "[%s]" label) 'face face)
                       " " buf-name)
               win-lines)))
@@ -662,55 +677,62 @@ group labels by `:splittable' instead of `:eligible'."
       (dolist (sp split-entries)
         (push (format "  [%s] %s"
                       (propertize (plist-get sp :key-label)
-                                  'face 'dp-eligible-label)
+                                  'face 'dp-active-key)
                       (plist-get sp :description))
               act-lines)))
     (when caller-entry
       (push (propertize "Caller intent" 'face 'italic) act-lines)
-      (push (format "  [%s] %s"
-                    (propertize (plist-get caller-entry :key-label)
-                                'face 'dp-eligible-label)
-                    (plist-get caller-entry :label))
-            act-lines))
+      (if (if (plist-member caller-entry :active)
+              (plist-get caller-entry :active)
+            (plist-get caller-entry :action))
+          (push (format "  [%s] %s"
+                        (propertize (plist-get caller-entry :key-label)
+                                    'face 'dp-active-key)
+                        (plist-get caller-entry :label))
+                act-lines)
+        (push (concat "  "
+                      (propertize (format "[%s] %s"
+                                          (plist-get caller-entry :key-label)
+                                          (plist-get caller-entry :label))
+                                  'face 'dp-inactive-key))
+              act-lines)))
     (push (propertize "Other" 'face 'italic) act-lines)
     (when leave-entry
       (push (format "  [%s] %s"
                     (propertize (plist-get leave-entry :key-label)
-                                'face 'dp-eligible-label)
+                                'face 'dp-active-key)
                     (plist-get leave-entry :label))
             act-lines))
     (when bypass-entry
       (push (format "  [%s] %s"
                     (propertize (plist-get bypass-entry :key-label)
-                                'face 'dp-eligible-label)
+                                'face 'dp-active-key)
                     (plist-get bypass-entry :label))
             act-lines))
-    ;; Group 3: Window settings (shown when >= 1 entry is present)
-    (when toggles
-      (push (propertize "Window settings" 'face 'bold) set-lines)
-      (let ((all-state (dp-window-utility--toggles-all-state toggles)))
-        (push (format "[%s] All (%s)"
-                      (propertize (dp-window-utility--key-label toggle-all-key)
-                                  'face 'dp-eligible-label)
-                      all-state)
-              set-lines))
-      (dolist (tog toggles)
-        (let* ((state (if (plist-get tog :enabled) "on" "off"))
-               (app (plist-get tog :applicability))
-               (src (plist-get tog :source))
-               (detail (if src
-                           (format "%s, %s; %s" state app src)
-                         (format "%s, %s" state app))))
-          (push (format "[%s] %s (%s)"
-                        (propertize (plist-get tog :key-label)
-                                    'face 'dp-eligible-label)
-                        (plist-get tog :key)
-                        detail)
-                set-lines))))
-    (let ((groups (list (nreverse win-lines) (nreverse act-lines))))
-      (if set-lines
-          (append groups (list (nreverse set-lines)))
-        groups))))
+    ;; Group 3: Window settings (always shown; "(None)" when empty)
+    (if toggles
+        (progn
+          (let ((all-state (dp-window-utility--toggles-all-state toggles)))
+            (push (format "[%s] All (%s)"
+                          (propertize (dp-window-utility--key-label toggle-all-key)
+                                      'face 'dp-active-key)
+                          all-state)
+                  set-lines))
+          (dolist (tog toggles)
+            (let* ((state (if (plist-get tog :enabled) "on" "off"))
+                   (app (plist-get tog :applicability))
+                   (src (plist-get tog :source))
+                   (detail (if src
+                               (format "%s, %s; %s" state app src)
+                             (format "%s, %s" state app))))
+              (push (format "[%s] %s (%s)"
+                            (propertize (plist-get tog :key-label)
+                                        'face 'dp-active-key)
+                            (plist-get tog :key)
+                            detail)
+                    set-lines))))
+      (push (propertize "(None)" 'face 'shadow) set-lines))
+    (list (nreverse win-lines) (nreverse act-lines) (nreverse set-lines))))
 
 (defun dp-window-utility--distribute-widths (groups total-width min-col)
   "Distribute TOTAL-WIDTH across GROUPS, each getting at least MIN-COL."
@@ -861,9 +883,12 @@ displays the dispatch prompt default when present."
     (format "Window key: %s- (DEL back, C-g abort)" prefix))
    (t
     (let ((parts nil))
-      (when (and (stringp default-desc) (not (string-empty-p default-desc)))
-        (push (format "Default: %s" (substring-no-properties default-desc))
-              parts))
+      (push (format "Default: %s"
+                    (if (and (stringp default-desc)
+                             (not (string-empty-p default-desc)))
+                        (substring-no-properties default-desc)
+                      "(None)"))
+            parts)
       (when window-entries
         (let ((first-l (plist-get (car window-entries) :label))
               (last-l (plist-get (car (last window-entries)) :label)))
@@ -877,9 +902,14 @@ displays the dispatch prompt default when present."
                                  split-entries "/"))
               parts))
       (when caller-entry
-        (push (format "[%s] %s"
+        (push (format "[%s] %s%s"
                       (plist-get caller-entry :key-label)
-                      (plist-get caller-entry :label))
+                      (plist-get caller-entry :label)
+                      (if (if (plist-member caller-entry :active)
+                              (plist-get caller-entry :active)
+                            (plist-get caller-entry :action))
+                          ""
+                        " (inactive)"))
               parts))
       (when leave-entry
         (push (format "[%s] leave" (plist-get leave-entry :key-label))
@@ -1315,24 +1345,38 @@ and text conversion so dispatch prompt keys are read literally."
 WINDOW-ENTRIES and CALLER-ENTRY resolve `:window' and `:action' specs."
   (pcase default-spec
     ((pred stringp) default-spec)
-    (`(:window ,win)
+    (`(:window ,win . ,rest)
      (when-let* ((entry (cl-find win window-entries
                                  :key (lambda (e) (plist-get e :window)))))
        (let ((face (if (plist-get entry :eligible)
-                       'dp-eligible-label
-                     'dp-ineligible-label)))
-         (format "[%s] %s"
+                       'dp-active-key
+                     'dp-inactive-key))
+             (role (plist-get rest :role)))
+         (format "[%s] %s%s"
                  (propertize (plist-get entry :label) 'face face)
                  (dp-window-utility--sanitize-line
-                  (plist-get entry :buffer-name))))))
-    (`(:action ,act)
+                  (plist-get entry :buffer-name))
+                 (if (and (stringp role) (not (string-empty-p role)))
+                     (format " (%s)" role)
+                   "")))))
+    (`(:action ,act . ,rest)
      (when (and caller-entry
+                (if (plist-member caller-entry :active)
+                    (plist-get caller-entry :active)
+                  (plist-get caller-entry :action))
                 (or (eq act 'caller-intent)
                     (eq act (plist-get caller-entry :action))))
-       (format "[%s] %s"
-               (propertize (plist-get caller-entry :key-label)
-                           'face 'dp-eligible-label)
-               (plist-get caller-entry :label))))
+       (let ((label (plist-get caller-entry :label))
+             (effect (plist-get rest :effect)))
+         (format "[%s] %s%s"
+                 (propertize (plist-get caller-entry :key-label)
+                             'face 'dp-active-key)
+                 label
+                 (if (and (stringp effect)
+                          (not (string-empty-p effect))
+                          (string= label "Use caller intent"))
+                     (format " (%s)" effect)
+                   "")))))
     (_ nil)))
 
 (defun dp-window-utility--handle-mouse-scroll (menu-win key-vec dir)
@@ -1473,10 +1517,13 @@ Pressing `C-g' signals `quit' without running later functions.
 Supported keyword ARGS:
 - `:excluded-window' -- window excluded by `disbuf-pivot-other-window-prefix'.
 - `:header-info' -- plist with `:caller-intent', `:source-entries',
-  `:window-facts'.
-- `:default' -- default cue string, `(:window WIN)', or
-  `(:action caller-intent)'.
-- `:caller-action' -- optional plist `(:label STR :action SYM)'.
+  `:placement-path', and `:window-facts'.
+- `:default' -- default cue string, `(:window WIN [:role STR])', or
+  `(:action SYM [:effect STR])'.
+- `:caller-action' -- optional plist `(:label STR :action SYM
+  [:inactive-reason STR])'; when `:action' is nil or omitted, `M-c' is
+  shown with `disbuf-pivot-inactive-key' and reports the rationale in
+  the echo area if pressed.
 - `:sources' -- optional alist mapping window-setting keys to source labels.
 - `:frame' -- target frame (defaults to `selected-frame').
 - `:initial-feedback' -- optional echo-area feedback shown on entry."
@@ -1533,7 +1580,7 @@ Supported keyword ARGS:
                              window-entries))))
            ;; Two-pass allocation for Meta-letter package dispatch actions.
            (letter-specs
-            (append (when caller-spec (list (cons 'caller ?c)))
+            (append (list (cons 'caller ?c))
                     (when (alist-get 'allow-no-window alist)
                       (list (cons 'leave ?n)))
                     (list (cons 'bypass ?b))))
@@ -1543,14 +1590,23 @@ Supported keyword ARGS:
            (letter-map (cl-mapcar (lambda (spec ev) (cons (car spec) ev))
                                   letter-specs letter-keys))
            (caller-entry
-            (when caller-spec
-              (let ((ev (cdr (assq 'caller letter-map))))
-                (list :key ev
-                      :key-label (dp-window-utility--key-label ev)
-                      :label (or (plist-get caller-spec :label)
-                                 "Use caller intent")
-                      :action (or (plist-get caller-spec :action)
-                                  'caller-intent)))))
+            (let* ((ev (cdr (assq 'caller letter-map)))
+                   (act (and caller-spec (plist-get caller-spec :action)))
+                   (active (and act t))
+                   (label (or (and caller-spec
+                                   (plist-get caller-spec :label))
+                              "Use caller intent"))
+                   (reason
+                    (unless active
+                      (or (and caller-spec
+                               (plist-get caller-spec :inactive-reason))
+                          "caller intent cannot run in this prompt"))))
+              (list :key ev
+                    :key-label (dp-window-utility--key-label ev)
+                    :label label
+                    :action act
+                    :active active
+                    :inactive-reason reason)))
            (leave-entry
             (when (alist-get 'allow-no-window alist)
               (let ((ev (cdr (assq 'leave letter-map))))
@@ -1687,10 +1743,20 @@ Supported keyword ARGS:
                                  :alist (dp-window-utility--effective-alist
                                          alist toggles))))
                     (`(caller . ,centry)
-                     (setq result
-                           (list :action (plist-get centry :action)
-                                 :alist (dp-window-utility--effective-alist
-                                         alist toggles))))
+                     (if (plist-get centry :active)
+                         (setq result
+                               (list :action (plist-get centry :action)
+                                     :alist (dp-window-utility--effective-alist
+                                             alist toggles)))
+                       (let ((reason
+                              (or (plist-get centry :inactive-reason)
+                                  "caller intent cannot run in this prompt")))
+                         (setq echo-feedback
+                               (format "disbuf-pivot: [%s] %s is inactive (%s)"
+                                       (plist-get centry :key-label)
+                                       (plist-get centry :label)
+                                       reason))
+                         (message "%s" echo-feedback))))
                     (`(window . ,wentry)
                      (let ((win (plist-get wentry :window)))
                        (if (dp-window-utility-eligible-p
