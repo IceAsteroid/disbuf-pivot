@@ -4,22 +4,22 @@
 
 ### User-visible Changes
 
-- Add: dispatch prompt menu polish — rename
+- Add: dispatch prompt menu polish.  Rename
   `disbuf-pivot-eligible-label` and `disbuf-pivot-ineligible-label` to
-  `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key`; always show
-  `[M-c] Use caller intent` in the dispatch action group (using
+  `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key`.  Always
+  show `[M-c] Use caller intent` in the dispatch action group, using
   `disbuf-pivot-inactive-key` and reporting the rationale in the echo
-  area when unexecutable: empty caller's function lists; lone
+  area when unexecutable (empty caller's function lists; lone
   `display-buffer-same-window` conflicts or undisplayable selected
   windows; lone `display-buffer-reuse-window`,
   `display-buffer-reuse-mode-window`, or
   `display-buffer-in-previous-window` calls with no match; and dispatch
-  prompts after choosing an existing tab or frame); always show the
-  window-settings group (`(None)` in `shadow` when empty); always show
-  `Default:` in the dispatch prompt menu header (with a parenthetical
-  role or effect, or `Default: (None)` in `shadow`); add
-  `placement-path` (`Path:`) to `disbuf-pivot-header-info`; and prefix
-  window facts with `Fact: `.
+  prompts after choosing an existing tab or frame).  Always show the
+  window-settings group (`(None)` in `shadow` when empty) and `Default:`
+  in the dispatch prompt menu header (with a parenthetical role or
+  effect, or `Default: (None)` in `shadow`).  Add `placement-path`
+  (`Path:`) to `disbuf-pivot-header-info`, and prefix window facts with
+  `Fact: `.
 - Fix: omit `"Use caller intent"` (`M-c`) in the dispatch prompt when
   `display-buffer-same-window` has no later function in the caller's
   fallback chain (same-window conflict or undisplayable selected window,
