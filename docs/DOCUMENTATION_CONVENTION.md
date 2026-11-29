@@ -151,8 +151,8 @@ entries below are this package's terms, grouped by concept.
   unprompted display is not a chosen window).
 - **window label**, **window label scope** — a window label is a key
   drawn on a window by the dispatch prompt and repeated in the Windows
-  group with the same face (`disbuf-pivot-eligible-label` or
-  `disbuf-pivot-ineligible-label`).  The window label scope is the set
+  group with the same face (`disbuf-pivot-active-key` or
+  `disbuf-pivot-inactive-key`).  The window label scope is the set
   of windows labeled: the selected tab's windows when `tab-bar-mode` is
   active, otherwise the selected frame's windows.  The dispatch prompt
   menu window is outside the scope.
@@ -173,8 +173,9 @@ entries below are this package's terms, grouped by concept.
   above the groups and holds header info and the dispatch prompt
   default.  Header info is the optional informational part of the
   dispatch prompt menu header (controlled by `disbuf-pivot-header-info`),
-  composed of caller intent info, source-labeled entries, and window
-  facts.  The three horizontal
+  composed of caller intent info, source-labeled entries, the chosen
+  placement path (when a prior frame prompt or tab prompt ran), and
+  window facts.  The three horizontal
   dispatch prompt menu groups are the **Windows group**, the **dispatch
   action group** ("Dispatch actions"), and the **window-settings group**
   ("Window settings").

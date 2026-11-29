@@ -38,16 +38,40 @@ section 11):
    caller intent"` under recursion guard, header info formatting
    (`Caller (<category>): ...`, source-labeled entries, window facts),
    and Section 10 failure-after-choice handling.
-4. Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, prompt string
-   `"Switch or create tab: "` with scope suffixes and caller tab
-   prompts, reusable tab candidates, single-evaluation `tab-name` /
-   `tab-group`, `tab-bar-show` enabling, the frame column of tab
-   candidate annotations, scope-relative `(closed)` tab history
-   candidates, no out-of-frame preview in the consult tab reader), tab prompt default / frame prompt
+3b. Pre-Milestone-4 dispatch prompt menu polish: rename
+   `disbuf-pivot-eligible-label` / `disbuf-pivot-ineligible-label` to
+   `disbuf-pivot-active-key` / `disbuf-pivot-inactive-key`; always show
+   `[M-c] Use caller intent` (dimmed with echo-area rationale when
+   unexecutable); always show the window-settings group (`(None)` in
+   `shadow` when empty); always show `Default:` in the dispatch prompt
+   menu header (with parenthetical role/effect, or `Default: (None)` in
+   `shadow`); add the `placement-path` (`Path:`) part to
+   `disbuf-pivot-header-info` (quoted frame/tab names when a prior frame
+   prompt or tab prompt ran); and prefix window facts with `Fact: `.
+4. Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, `"Select or
+   create tab"` / `"Select or create frame"` prompt strings with scope
+   suffixes and caller intent, first-candidate preselection with empty
+   `DEF` and `M-n` support at and outside the pivot, normal candidates
+   and existing-target selection for `display-buffer-in-new-tab` and
+   `display-buffer-pop-up-frame` / `pop-up-frames`, `(new)` /
+   `(current)` / `(reuse)` markers in the state column of a tab
+   candidate annotation, reusable tab candidates honoring
+   `ignore-current-tab` only for the tab prompt default,
+   single-evaluation `tab-name` / `tab-group`,
+   `(tab-bar-new-tab-choice t)` at the pivot, `tab-bar-show` enabling,
+   widened `disbuf-pivot-tab-bar-show-extra-states` with
+   `disbuf-pivot-tab-bar-frame-face` and
+   `disbuf-pivot-tab-bar-new-face` plus automatic display of the frame
+   column of a tab candidate annotation on multi-frame prompts and the
+   buffer column on other-frame candidates, scope-relative `(closed)`
+   tab history candidates, no out-of-frame / `(closed)` / `(new)`
+   preview in the consult tab reader), tab prompt default / frame prompt
    default rules, existing-vs-new target placement paths (existing
-   target -> dispatch prompt; new target -> selected window with no
-   dispatch prompt), and Commentary/docstring term cleanup in
-   `disbuf-pivot-tab-bar.el` and `disbuf-pivot-tab-bar-consult.el`.
+   target -> dispatch prompt skipping undisplayable windows in the
+   dispatch prompt default and showing `Path:`; new target -> selected
+   window with no dispatch prompt), and Commentary/docstring term
+   cleanup in `disbuf-pivot-tab-bar.el` and
+   `disbuf-pivot-tab-bar-consult.el`.
 5. Package prefix commands: dedicated one-shot
    `display-buffer-overriding-action` wrapper (avoiding
    `display-buffer-override-next-command`'s double

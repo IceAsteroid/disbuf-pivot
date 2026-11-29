@@ -96,6 +96,27 @@
 
 ### Internal Changes
 
+- Docs: update `docs/DESIGN_RULESET.md`,
+  `docs/DOCUMENTATION_CONVENTION.md`, and `TODO.md` with pre-Milestone-4
+  dispatch prompt menu refinements (rename face pair to
+  `disbuf-pivot-active-key` / `disbuf-pivot-inactive-key`, always show
+  `[M-c] Use caller intent` with echo-area rationale when inactive,
+  always show the window-settings group with `(None)`, always show
+  `Default:` with parenthetical role/effect or `(None)`, add `Path:`
+  (`placement-path`) to `disbuf-pivot-header-info`, and prefix window
+  facts with `Fact: `) and settled Milestone 4 rules (first-candidate
+  preselection with empty `DEF` and `M-n` support at and outside the
+  pivot, normal existing-target choice for `display-buffer-in-new-tab`
+  and `display-buffer-pop-up-frame` / `pop-up-frames`, `"Select or
+  create tab"` / `"Select or create frame"` prompt strings, `(new)` /
+  `(current)` / `(reuse)` markers in the state column of a tab candidate
+  annotation, widened `disbuf-pivot-tab-bar-show-extra-states`,
+  `disbuf-pivot-tab-bar-frame-face` and `disbuf-pivot-tab-bar-new-face`,
+  automatic display of the frame column of a tab candidate annotation on
+  multi-frame prompts and the buffer column on other-frame candidates,
+  `(tab-bar-new-tab-choice t)` at the pivot, skipping undisplayable
+  windows when choosing the dispatch prompt default after choosing an
+  existing tab or frame, and Section 6 visual layout diagrams).
 - Docs: sync Commentary, docstrings, and comments in `disbuf-pivot.el`
   and `disbuf-pivot-window-utility.el` with the new Core terms
   (`reuse-first caller function list`, `empty caller's function list`,
