@@ -38,12 +38,34 @@ and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
 - runs the tab prompt or frame prompt for tab or frame actions
   (`display-buffer-in-tab`, `display-buffer-in-new-tab`,
   `display-buffer-pop-up-frame`, `display-buffer-use-some-frame`),
-  `tab-name`, `tab-group`, or effective `pop-up-frames`.  A tab name can
-  come from `tab-name`; a frame name is read from live visible top-level
-  frames.  An existing name selects the tab or frame; an empty name makes
-  a new tab or frame; any other name makes a new tab or frame with that
-  name.  An existing frame asks for its tab when `tab-bar-mode` is
-  active or it has more than one; a new frame uses its selected tab;
+  `tab-name`, `tab-group`, or effective `pop-up-frames`.  Both
+  `display-buffer-in-tab` and `display-buffer-in-new-tab` offer normal
+  tab candidates and allow choosing any existing tab or making a new
+  tab; both `display-buffer-use-some-frame` and
+  `display-buffer-pop-up-frame` / `pop-up-frames` offer live visible
+  top-level frames (filtered by `frame-predicate` with repeated frame
+  names disambiguated) and allow selecting an existing frame or making
+  a new frame.  Prompt strings use `"Select or create tab"` and
+  `"Select or create frame"` with caller intent (and `ignore current
+  tab` when `ignore-current-tab` is non-nil).  Preselection places the
+  tab prompt default or frame prompt default first in the candidate list
+  and exposes it on `M-n` while keeping `completing-read` `DEF` empty so
+  empty input always makes an unnamed new tab or frame.  For
+  `display-buffer-in-tab`, every reusable tab from `reusable-frames` is
+  added as a candidate (ignoring `ignore-current-tab` when gathering
+  candidates and honoring it for the tab prompt default); function-valued
+  `tab-name` and `tab-group` are evaluated once per display call.
+  Choosing an existing frame runs the tab prompt when `tab-bar-mode` is
+  active or that frame has more than one tab (using that frame as tab
+  prompt scope); choosing an existing tab or frame runs the dispatch
+  prompt inside it (skipping undisplayable windows in the dispatch prompt
+  default, showing `Path:`, and keeping `[M-c]` inactive).  Choosing a
+  new tab binds `(tab-bar-new-tab-choice t)` and displays directly in its
+  selected window (`type = 'tab`) with no dispatch prompt; choosing a new
+  frame merges any typed frame name into `pop-up-frame-parameters` and
+  displays directly in its selected window (`type = 'frame`).  Whenever
+  the package selects or makes a tab, it enables `tab-bar-mode` if
+  `tab-bar-show` is non-nil;
 - displays directly in a displayable selected window for
   `display-buffer-same-window` when not inhibited; reports conflicts
   with `inhibit-same-window` under `disbuf-pivot-same-window-conflict`
@@ -83,7 +105,7 @@ entry applies), governed by `disbuf-pivot-window-keys` (digits `1`–`9`
 by default with uniform fixed-width multi-key overflow),
 `disbuf-pivot-split-actions` (`b` Split below, `r` Split right, `f`
 Split fair; splits a sole splittable window immediately or reads a
-splittable target when more than one exists),
+splittable window when more than one exists),
 `disbuf-pivot-header-info` (always showing `Default:` with a
 parenthetical role or effect, or `Default: (None)` when none applies),
 `disbuf-pivot-menu-min-column-width` (`20`), and
@@ -117,9 +139,6 @@ execution (`executing-kbd-macro`), timers, process filters and
 sentinels, and recursive display (during an open prompt, tab or frame
 creation, or consult tab reader preview) -- so later functions in Emacs's
 combined function list run.
-
-`disbuf-pivot-tab-prompt-scope` is defined ahead of the upcoming
-tab-scope milestone.
 
 ## The prefix commands
 
@@ -158,19 +177,41 @@ frame is selected, when the selected window cannot display a buffer.
 
 ## Reading a tab name
 
-`disbuf-pivot-tab-bar-read-tab-name` reads a tab name from the tabs on
-the tab bar, the closed-tab history, the configured sort and the
-annotations.  `disbuf-pivot-tab-bar-read-function` can replace the
-plain tab reader.  The optional `disbuf-pivot-tab-bar-consult` library
-supplies the consult tab reader with previews and the mode that
-installs it.
+`disbuf-pivot-tab-bar-read-tab-name` reads a tab name from active tabs,
+scope-relative `(closed)` tab history candidates, and tab candidate
+annotations using the `"Select or create tab"` prompt string (with scope
+suffixes outside the pivot).  Outside the pivot,
+`disbuf-pivot-tab-prompt-scope` defaults the tab prompt scope (`nil`
+selected frame, `t` all existing top-level frames, `visible` visible
+top-level frames, or `0` current terminal, excluding child frames and
+minibuffer-only frames); at the pivot, the package uses the selected
+frame (or the chosen frame in the frame prompt's tab step) and does not
+read that option.  Preselection places the tab prompt default (or the
+current tab outside the pivot) first in the candidate list and exposes
+it on `M-n` while keeping `completing-read` `DEF` empty so empty input
+returns `""` and makes an unnamed new tab.
 
-The consult tab reader deletes child frames before it saves the window
-configuration, because the PGTK build of Emacs deadlocks when that
-configuration contains invisible Corfu frames.  It also preserves the
-minibuffer height while a preview selects a tab.  The `emacs-utils`
-repository consumes the consult library and adds its tab-switch commands
-and overrides.
+Tab candidate annotations format five tab annotation columns: state
+(`[N]`, `(current)`, `(reuse)`, `(current, reuse)`, `(closed)`, and
+`(new)` in `disbuf-pivot-tab-bar-new-face`), frame (`frame:NAME` in
+`disbuf-pivot-tab-bar-frame-face`), window count, group, and buffer.
+`disbuf-pivot-tab-bar-show-extra-states` accepts `nil` (state only),
+`t` (state, windows, group, and buffers), or a subset list of `(state
+frame windows group buffers)`; the frame column appears automatically
+whenever offered active tabs span multiple frames, and the buffer column
+appears automatically on other-frame candidates.
+
+`disbuf-pivot-tab-bar-read-function` can replace the plain tab reader.
+The optional `disbuf-pivot-tab-bar-consult` library supplies the consult
+tab reader with previews and the mode that installs it.  It previews
+only active tabs on the selected frame; moving onto an out-of-frame
+candidate, a `(closed)` tab history candidate, or a `(new)` candidate
+restores the original tab without switching frames.  It deletes child
+frames before saving the window configuration, because the PGTK build of
+Emacs deadlocks when that configuration contains invisible Corfu frames,
+and it preserves the minibuffer height while a preview selects a tab.
+The `emacs-utils` repository consumes the consult library and adds its
+tab-switch commands and overrides.
 
 ## Requirements and installation
 

@@ -215,6 +215,12 @@ Allows a bypass choice (`M-b') inside a regulated handler to stop
 `disbuf-pivot-action--run' immediately and return `nil' to
 `display-buffer' instead of running later functions in the list.")
 
+(defvar dp-action--effective-fn nil
+  "Effective action function bound dynamically during tab or frame dispatch.")
+
+(defvar dp-action--full-fns nil
+  "Caller's full function list bound dynamically during tab or frame dispatch.")
+
 ;;; Stack-based caller's ACTION lookup and exclusion gate
 
 (defun dp-action--unwrapped-display-buffer ()
@@ -937,78 +943,483 @@ only when no effective caller function remains."
             (alist-get 'tab-group alist))
         'tab)))))
 
-(defun dp-action--read-tab-name (buffer alist)
-  "Read the name of a tab for BUFFER, using ALIST's `tab-name' first.
-A `tab-name' function is called with BUFFER and ALIST.  Otherwise read
-a name with `disbuf-pivot-tab-bar-read-tab-name', where an
-empty name is returned as such."
-  (let ((name (alist-get 'tab-name alist)))
-    (cond ((functionp name) (funcall name buffer alist))
-          (name name)
-          (t (dp-tab-bar-read-tab-name
-              "Display buffer in tab (empty for a new tab): " "")))))
+(defun dp-action--eval-tab-entry (entry buffer alist)
+  "Evaluate tab ALIST ENTRY once for BUFFER and ALIST.
+If ENTRY is a function, call it with BUFFER and ALIST; otherwise return
+ENTRY unchanged."
+  (if (functionp entry)
+      (funcall entry buffer alist)
+    entry))
 
-(defun dp-action--read-and-select-tab (buffer alist &optional frame)
+(defun dp-action--resolve-tab-group-alist (buffer alist group-cell)
+  "Return ALIST with `tab-group' evaluated at most once via GROUP-CELL.
+GROUP-CELL is a cons `(EVALUATED-P . VALUE)'.  Evaluates a function-valued
+`tab-group' with BUFFER and ALIST only on the first call."
+  (if (not (assq 'tab-group alist))
+      alist
+    (unless (car group-cell)
+      (let ((raw (alist-get 'tab-group alist)))
+        (setcar group-cell t)
+        (setcdr group-cell (dp-action--eval-tab-entry raw buffer alist))))
+    (cons (cons 'tab-group (cdr group-cell)) alist)))
+
+(defun dp-action--normalize-reusable-tabs (raw)
+  "Normalize RAW return value of `tab-bar-get-buffer-tab' to a list."
+  (cond
+   ((null raw) nil)
+   ((memq (car raw) '(tab current-tab)) (list raw))
+   ((and (consp (car raw))
+         (symbolp (caar raw))
+         (not (memq (caar raw) '(tab current-tab))))
+    (list raw))
+   (t raw)))
+
+(defun dp-action--collect-reusable-tabs (buffer reusable-frames)
+  "Collect live top-level reusable tabs displaying BUFFER in REUSABLE-FRAMES.
+Ignores `ignore-current-tab' so every reusable tab is returned as a
+candidate; `disbuf-pivot-action--default-reusable-tab' queries
+`tab-bar-get-buffer-tab' with `ignore-current-tab' separately when
+choosing the tab prompt default."
+  (when (and reusable-frames
+             (not (and (framep reusable-frames)
+                       (not (frame-live-p reusable-frames)))))
+    (let ((sel-frame (selected-frame))
+          (raw (dp-action--normalize-reusable-tabs
+                (tab-bar-get-buffer-tab buffer reusable-frames nil t)))
+          (seen (make-hash-table :test 'equal))
+          (result nil))
+      (dolist (entry raw)
+        (let* ((frame (or (alist-get 'frame entry) sel-frame))
+               (idx0 (alist-get 'index entry)))
+          (when (and (dp-tab-bar--top-level-frame-p frame)
+                     (integerp idx0) (>= idx0 0))
+            (let* ((tabs (dp-tab-bar--frame-tabs frame))
+                   (idx1 (1+ idx0))
+                   (key (cons frame idx1)))
+              (when (and (< idx0 (length tabs))
+                         (not (gethash key seen)))
+                (puthash key t seen)
+                (let ((full-tab (or (nth idx0 tabs) entry)))
+                  (push (list :frame frame
+                              :index idx1
+                              :tab full-tab)
+                        result)))))))
+      (nreverse result))))
+
+(defun dp-action--default-reusable-tab
+    (buffer reusable-frames ignore-current reusable-tabs)
+  "Return `(FRAME . INDEX)' of the default reusable tab for BUFFER, or `nil'.
+When IGNORE-CURRENT is non-nil, call `tab-bar-get-buffer-tab' with
+BUFFER, REUSABLE-FRAMES, and IGNORE-CURRENT so the tab prompt default
+matches Emacs's `display-buffer-in-tab' literally, filtering to live
+top-level frames and advancing past any non-top-level match via
+`all-tabs'.  Otherwise return the first entry in REUSABLE-TABS."
+  (cond
+   ((not ignore-current)
+    (when-let* ((rt (car reusable-tabs)))
+      (cons (plist-get rt :frame) (plist-get rt :index))))
+   ((and (framep reusable-frames) (not (frame-live-p reusable-frames)))
+    nil)
+   (t
+    (cl-flet ((first-top-level (raw)
+                (cl-loop for entry in (dp-action--normalize-reusable-tabs raw)
+                         for frame = (or (alist-get 'frame entry)
+                                         (selected-frame))
+                         for idx0 = (alist-get 'index entry)
+                         when (and (dp-tab-bar--top-level-frame-p frame)
+                                   (integerp idx0) (>= idx0 0))
+                         return (cons frame (1+ idx0)))))
+      (when-let* ((raw (tab-bar-get-buffer-tab
+                        buffer reusable-frames ignore-current)))
+        (or (first-top-level raw)
+            (first-top-level
+             (tab-bar-get-buffer-tab
+              buffer reusable-frames ignore-current t))))))))
+
+(defun dp-action--find-active-tab-candidate (candidates name frame)
+  "Find an active candidate in CANDIDATES whose raw tab name is NAME on FRAME."
+  (when (and (stringp name) (not (string-empty-p name)))
+    (cl-find-if
+     (lambda (c)
+       (and (nth 1 c)
+            (eq (plist-get (nthcdr 6 c) :frame) frame)
+            (string= (nth 2 c) name)))
+     candidates)))
+
+(defun dp-action--tab-prompt-plan
+    (buffer alist effective-fn resolved-tab-name prefix-p
+            &optional scope-frame frame-name)
+  "Build the tab prompt plan plist for BUFFER and ALIST.
+EFFECTIVE-FN is `display-buffer-in-tab', `display-buffer-in-new-tab', or
+`nil'.  RESOLVED-TAB-NAME is the pre-evaluated `tab-name' string or `nil'.
+PREFIX-P is non-nil for `disbuf-pivot-other-tab-prefix'.  When
+SCOPE-FRAME is non-nil, build the plan for the frame prompt's tab step on
+SCOPE-FRAME (named FRAME-NAME).
+
+Return a plist `(:candidates LIST :preselect STR-OR-NIL :prompt STR
+:caller-phrase STR)'."
+  (if scope-frame
+      ;; Frame prompt's tab step: scope is SCOPE-FRAME only.
+      (let* ((target-scope (if (framep scope-frame) scope-frame nil))
+             (overrides (when (and scope-frame frame-name)
+                          (list (cons (or target-scope (selected-frame))
+                                      frame-name))))
+             (base (dp-tab-bar--get-candidates
+                    nil :scope target-scope :frame-name-overrides overrides))
+             (pre (dp-tab-bar--find-current-candidate base target-scope))
+             (prepared (dp-tab-bar--prepare-candidates base pre))
+             (prompt (dp-tab-bar--default-prompt
+                      (or target-scope scope-frame) frame-name)))
+        (list :candidates prepared
+              :preselect pre
+              :prompt prompt
+              :caller-phrase nil))
+    (let* ((sel-frame (selected-frame))
+           (new-tab-only (eq effective-fn 'display-buffer-in-new-tab))
+           (reusable-frames (unless new-tab-only
+                              (alist-get 'reusable-frames alist)))
+           (ignore-current (and (not new-tab-only)
+                                (not prefix-p)
+                                (alist-get 'ignore-current-tab alist)))
+           (reusable-tabs (when reusable-frames
+                            (dp-action--collect-reusable-tabs
+                             buffer reusable-frames)))
+           (base (dp-tab-bar--get-candidates
+                  nil :scope nil :reusable-tabs reusable-tabs))
+           (default-reuse-key
+            (when (and reusable-tabs (not new-tab-only))
+              (dp-action--default-reusable-tab
+               buffer reusable-frames ignore-current reusable-tabs)))
+           (default-reuse-cand
+            (when default-reuse-key
+              (cl-find-if
+               (lambda (c)
+                 (and (nth 1 c)
+                      (eq (plist-get (nthcdr 6 c) :frame)
+                          (car default-reuse-key))
+                      (eql (nth 1 c) (cdr default-reuse-key))))
+               base)))
+           (existing-tab-cand
+            (when (and resolved-tab-name (not new-tab-only) (not prefix-p))
+              (dp-action--find-active-tab-candidate
+               base resolved-tab-name sel-frame)))
+           (any-active-match
+            (when resolved-tab-name
+              (or (dp-action--find-active-tab-candidate
+                   base resolved-tab-name sel-frame)
+                  (cl-find-if
+                   (lambda (c)
+                     (and (nth 1 c)
+                          (or (string= (nth 0 c) resolved-tab-name)
+                              (string= (nth 2 c) resolved-tab-name))))
+                   base))))
+           (closed-match
+            (when resolved-tab-name
+              (cl-find-if
+               (lambda (c)
+                 (and (eq (plist-get (nthcdr 6 c) :kind) 'closed)
+                      (string= (nth 0 c) resolved-tab-name)))
+               base)))
+           (ignore-suffix (if ignore-current ", ignore current tab" ""))
+           preselect add-new-name prompt caller-phrase)
+      (cond
+       (prefix-p
+        (setq prompt "Select or create tab: "
+              preselect (or (car default-reuse-cand)
+                            (dp-tab-bar--find-current-candidate base))
+              caller-phrase "other tab"))
+       (new-tab-only
+        (setq prompt (if resolved-tab-name
+                         (format "Select or create tab (caller: new tab %S): "
+                                 resolved-tab-name)
+                       "Select or create tab (caller: new tab): ")
+              caller-phrase (if resolved-tab-name
+                                (format "new tab %S" resolved-tab-name)
+                              "new tab"))
+        (cond
+         ((and resolved-tab-name (not any-active-match) (not closed-match))
+          (setq add-new-name resolved-tab-name
+                preselect resolved-tab-name))
+         ((and resolved-tab-name closed-match)
+          (setq preselect (car closed-match)))))
+       (default-reuse-cand
+        (let ((lbl (car default-reuse-cand)))
+          (setq preselect lbl
+                prompt (format "Select or create tab (caller: existing tab %S%s): "
+                               lbl ignore-suffix)
+                caller-phrase (format "existing tab %S" lbl))))
+       (existing-tab-cand
+        (let ((lbl (car existing-tab-cand)))
+          (setq preselect lbl
+                prompt (format "Select or create tab (caller: existing tab %S%s): "
+                               lbl ignore-suffix)
+                caller-phrase (format "existing tab %S" lbl))))
+       ((and resolved-tab-name closed-match)
+        (setq preselect (car closed-match)
+              prompt (format "Select or create tab (caller: new tab %S%s): "
+                             resolved-tab-name ignore-suffix)
+              caller-phrase (format "new tab %S" resolved-tab-name)))
+       ((and resolved-tab-name (not any-active-match) (not closed-match))
+        (setq add-new-name resolved-tab-name
+              preselect resolved-tab-name
+              prompt (format "Select or create tab (caller: new tab %S%s): "
+                             resolved-tab-name ignore-suffix)
+              caller-phrase (format "new tab %S" resolved-tab-name)))
+       (resolved-tab-name
+        (setq prompt (format "Select or create tab (caller: new tab %S%s): "
+                             resolved-tab-name ignore-suffix)
+              caller-phrase (format "new tab %S" resolved-tab-name)))
+       (t
+        (setq prompt (format "Select or create tab (caller: new tab%s): "
+                             ignore-suffix)
+              caller-phrase "new tab")))
+      (let* ((with-new
+              (if add-new-name
+                  (cons (list add-new-name nil add-new-name nil nil nil
+                              :kind 'new)
+                        base)
+                base))
+             (prepared (dp-tab-bar--prepare-candidates with-new preselect)))
+        (list :candidates prepared
+              :preselect preselect
+              :prompt prompt
+              :caller-phrase caller-phrase)))))
+
+(defun dp-action--tab-occurrence-on-frame (candidates match frame)
+  "Return the 1-based occurrence of MATCH's raw name on FRAME in CANDIDATES."
+  (or (plist-get (nthcdr 6 match) :frame-occ)
+      (let* ((raw-name (nth 2 match))
+             (same-frame
+              (sort
+               (cl-remove-if-not
+                (lambda (cand)
+                  (and (nth 1 cand)
+                       (eq (plist-get (nthcdr 6 cand) :frame) frame)
+                       (string= (nth 2 cand) raw-name)))
+                candidates)
+               (lambda (a b) (< (nth 1 a) (nth 1 b)))))
+             (pos (cl-position match same-frame :test #'eq)))
+        (if pos (1+ pos) 1))))
+
+(defun dp-action--find-fresh-tab-index (frame raw-name occurrence)
+  "Return the 1-based index of the OCCURRENCE-th tab named RAW-NAME on FRAME."
+  (let ((seen 0)
+        (found nil))
+    (cl-loop for tab in (dp-tab-bar--frame-tabs frame)
+             for idx from 1
+             when (string= (or (alist-get 'name tab) "") raw-name)
+             do (setq seen (1+ seen))
+             when (and (not found) (= seen occurrence))
+             do (setq found idx))
+    found))
+
+(defun dp-action--read-and-select-tab (buffer alist &rest opts)
   "Read a tab name for BUFFER and ALIST and select or make that tab.
+Optional keyword OPTS:
+- `:frame' -- chosen frame when invoked from the frame prompt's tab step.
+- `:frame-name' -- disambiguated name of `:frame'.
+- `:effective-fn' -- `display-buffer-in-tab', `display-buffer-in-new-tab',
+  or `nil'.
+- `:tab-name' -- pre-evaluated `tab-name' string or `nil'.
+- `:group-cell' -- cons cell memoizing `tab-group' evaluation.
+- `:prefix-p' -- non-nil for `disbuf-pivot-other-tab-prefix'.
+
 If a chosen existing tab vanishes before selection, re-prompt with the
-tab prompt.  When FRAME is non-nil and dies while prompting, return
-`frame-gone'.  Otherwise return `reuse' or `tab'."
-  (let ((explicit-tab-name (alist-get 'tab-name alist))
-        (result nil))
+tab prompt.  When `:frame' dies while prompting, return `frame-gone'.
+Otherwise return a plist `(:type reuse|tab :frame FRAME :frame-name NAME
+:tab-name TAB-NAME :tab-index IDX :prev-tab-index PREV-IDX
+:other-frame-p BOOL :caller-phrase STR)'."
+  (let* ((frame (plist-get opts :frame))
+         (frame-name (plist-get opts :frame-name))
+         (effective-fn (plist-get opts :effective-fn))
+         (resolved-tab-name (plist-get opts :tab-name))
+         (group-cell (or (plist-get opts :group-cell) (cons nil nil)))
+         (prefix-p (plist-get opts :prefix-p))
+         (start-frame (selected-frame))
+         (result nil))
     (while (null result)
-      (let* ((before-cands (unless explicit-tab-name
-                             (dp-tab-bar--get-candidates)))
-             (name (let ((dp-window-utility--in-prompt t))
-                     (dp-action--read-tab-name buffer alist))))
+      (let* ((plan (dp-action--tab-prompt-plan
+                    buffer alist effective-fn resolved-tab-name prefix-p
+                    frame frame-name))
+             (before-cands (plist-get plan :candidates))
+             (preselect (plist-get plan :preselect))
+             (prompt (plist-get plan :prompt))
+             (caller-phrase (plist-get plan :caller-phrase))
+             (raw-name
+              (let ((dp-window-utility--in-prompt t)
+                    (dp-tab-bar--override-candidates before-cands))
+                (dp-tab-bar-read-tab-name prompt (or preselect ""))))
+             (clean-name (if (stringp raw-name)
+                             (substring-no-properties raw-name)
+                           "")))
         (if (and frame (framep frame) (not (frame-live-p frame)))
             (setq result 'frame-gone)
-          (let* ((was-existing (and before-cands
-                                    (nth 1 (assoc-string name before-cands))))
-                 (still-present
-                  (or (not was-existing)
-                      (nth 1 (assoc-string name
-                                           (dp-tab-bar--get-candidates))))))
-            (if (not still-present)
-                (message "disbuf-pivot: chosen tab is no longer present")
-              (setq result
-                    (let ((dp-window-utility--in-prompt t))
-                      (dp-tab-bar-select-tab buffer alist name))))))))
+          (let* ((match (and (not (string-empty-p clean-name))
+                             (assoc-string clean-name before-cands)))
+                 (was-existing (and match (nth 1 match))))
+            (if was-existing
+                (let* ((meta (nthcdr 6 match))
+                       (chosen-frame (or (plist-get meta :frame)
+                                         (selected-frame)))
+                       (chosen-frame-name
+                        (or (plist-get meta :frame-name)
+                            frame-name
+                            (and (framep chosen-frame)
+                                 (frame-parameter chosen-frame 'name))
+                            "frame"))
+                       (chosen-raw-name (nth 2 match))
+                       (occ (dp-action--tab-occurrence-on-frame
+                             before-cands match chosen-frame)))
+                  (cond
+                   ((and (framep chosen-frame)
+                         (not (frame-live-p chosen-frame)))
+                    (if (and frame (eq chosen-frame frame))
+                        (setq result 'frame-gone)
+                      (message "disbuf-pivot: chosen frame is no longer live")))
+                   (t
+                    (let ((fresh-idx (dp-action--find-fresh-tab-index
+                                      chosen-frame chosen-raw-name occ)))
+                      (if (not fresh-idx)
+                          (message "disbuf-pivot: chosen tab is no longer present")
+                        (let* ((fresh-entry
+                                (list clean-name fresh-idx chosen-raw-name
+                                      nil nil nil
+                                      :frame chosen-frame
+                                      :frame-name chosen-frame-name
+                                      :kind 'active))
+                               (chosen-tabs (dp-tab-bar--frame-tabs chosen-frame))
+                               (prev-tab-idx
+                                (when-let* ((cur0 (tab-bar--current-tab-index
+                                                   chosen-tabs)))
+                                  (1+ cur0)))
+                               (same-name-count
+                                (cl-count-if
+                                 (lambda (tab)
+                                   (string= (or (alist-get 'name tab) "")
+                                            chosen-raw-name))
+                                 chosen-tabs))
+                               (display-tab-name
+                                (if (or (> same-name-count 1) (> occ 1))
+                                    (if (= occ 1)
+                                        chosen-raw-name
+                                      (format "%s<%d>" chosen-raw-name occ))
+                                  chosen-raw-name)))
+                          (let ((dp-window-utility--in-prompt t))
+                            (dp-tab-bar-select-tab
+                             buffer alist clean-name (list fresh-entry)))
+                          (setq result
+                                (list :type 'reuse
+                                      :frame chosen-frame
+                                      :frame-name chosen-frame-name
+                                      :tab-name display-tab-name
+                                      :tab-index fresh-idx
+                                      :prev-tab-index prev-tab-idx
+                                      :other-frame-p
+                                      (not (eq chosen-frame start-frame))
+                                      :caller-phrase caller-phrase))))))))
+              ;; New tab: empty name, (new), (closed), or unmatched name.
+              (let* ((tab-alist (dp-action--resolve-tab-group-alist
+                                 buffer alist group-cell))
+                     (dp-window-utility--in-prompt t)
+                     (dp-tab-prompt-scope nil))
+                (dp-tab-bar-select-tab buffer tab-alist clean-name before-cands)
+                (setq result
+                      (list :type 'tab
+                            :frame (selected-frame)
+                            :tab-name clean-name
+                            :caller-phrase caller-phrase))))))))
     result))
 
-(defun dp-action--display-in-tab (buffer alist &optional display-type)
-  "Display BUFFER in the selected tab, reusing a window or prompting.
-A window of the selected frame that already displays BUFFER is used
-first, unless ALIST's `inhibit-same-window' names the selected window.
-Otherwise run the dispatch prompt via
-`disbuf-pivot-window-utility-choose-tab-window' and display BUFFER in
-the chosen or newly split window.  DISPLAY-TYPE is the
-`window--display-buffer' type for direct display (defaults to `reuse',
-or `tab' when a new tab was just made).  Return `(WINDOW . TYPE)',
-`(fail . fail)' when left undisplayed or a primitive returns nil,
-`(frame-gone . nil)' if the target frame died, or `nil' on bypass or in
-a cannot-prompt context."
-  (let* ((base-type (or display-type 'reuse))
-         (orig-frame (selected-frame))
-         (window (get-buffer-window buffer orig-frame))
-         (inhibit-same (alist-get 'inhibit-same-window alist)))
-    (if (and window
-             (not (and inhibit-same (eq window (selected-window)))))
-        (let ((shown (dp-action--display-in-window
-                      buffer window base-type alist)))
-          (if (eq shown 'fail)
-              (cons 'fail 'fail)
-            (cons shown base-type)))
-      (let ((answering (selected-window))
-            (sources (dp-action--alist-entry-sources alist))
-            (feedback nil)
-            (done nil)
-            (outcome nil))
-        (while (not done)
-          (let* ((fb feedback)
+(defun dp-action--target-dispatch-default (buffer frame)
+  "Compute `(DEFAULT-SPEC . WINDOW-FACTS)' for an existing target on FRAME.
+Default is the first displayable window displaying BUFFER in FRAME's
+window label scope, else FRAME's displayable selected window, else `nil'
+with the window fact \"selected window cannot display\"."
+  (let* ((scope-wins (dp-window-utility--scope-windows frame))
+         (reuse-wins
+          (cl-remove-if-not
+           (lambda (w)
+             (and (eq (window-buffer w) buffer)
+                  (dp-window-utility-displayable-p w buffer)))
+           scope-wins))
+         (sel (if (framep frame)
+                  (frame-selected-window frame)
+                (selected-window)))
+         (sel-displayable (dp-window-utility-displayable-p sel buffer))
+         (default-spec
+          (cond
+           (reuse-wins (list :window (car reuse-wins) :role "reuse"))
+           (sel-displayable (list :window sel :role "selected window"))
+           (t nil)))
+         (facts
+          (delq nil
+                (list (when reuse-wins
+                        (dp-action--format-window-list-fact reuse-wins frame))
+                      (unless sel-displayable
+                        "selected window cannot display")))))
+    (cons default-spec facts)))
+
+(defun dp-action--display-in-tab (buffer alist &optional display-type &rest opts)
+  "Display BUFFER in the selected tab for DISPLAY-TYPE and ALIST.
+When DISPLAY-TYPE is `tab' (a newly made tab), display directly in the
+selected window with `window--display-buffer' type `tab' and no dispatch
+prompt.  Otherwise (an existing tab or frame target), run the dispatch
+prompt via `disbuf-pivot-window-utility-choose-tab-window' with default
+set to the first displayable window displaying BUFFER, else the
+displayable selected window, else `nil' (with `Fact: selected window
+cannot display'), \"Use caller intent\" inactive, and optional header
+info from OPTS:
+- `:placement-path' -- `Path:' string (e.g. `tab \"T\"', `frame \"F\"',
+  or `frame \"F\" > tab \"T\"').
+- `:primary-phrase' -- caller intent primary phrase.
+- `:caller-fns' -- caller's complete function list.
+- `:include-inhibit-same' -- non-nil to include non-caller
+  `inhibit-same-window' in source-labeled entries.
+- `:restore-window' -- original window to restore when
+  `disbuf-pivot-action-select' is `nil' and that window remains live.
+
+Return `(WINDOW . TYPE)', `(fail . fail)' when left undisplayed or a
+display primitive returns nil, `(frame-gone . nil)' if the target frame
+died, or `nil' on bypass or in a cannot-prompt context."
+  (if (eq display-type 'tab)
+      (let ((shown (dp-action--display-in-window
+                    buffer (selected-window) 'tab alist)))
+        (if (eq shown 'fail)
+            (cons 'fail 'fail)
+          (cons shown 'tab)))
+    (let* ((orig-frame (selected-frame))
+           (answering (selected-window))
+           (restore-win (or (plist-get opts :restore-window) answering))
+           (placement-path (plist-get opts :placement-path))
+           (primary-phrase (plist-get opts :primary-phrase))
+           (caller-fns (plist-get opts :caller-fns))
+           (include-inhibit (plist-get opts :include-inhibit-same))
+           (sources (dp-action--alist-entry-sources alist))
+           (feedback nil)
+           (done nil)
+           (outcome nil))
+      (while (not done)
+        (if (not (frame-live-p orig-frame))
+            (progn
+              (message "disbuf-pivot: chosen frame is no longer live")
+              (setq outcome '(frame-gone . nil)
+                    done t))
+          (let* ((default-and-facts (dp-action--target-dispatch-default
+                                     buffer orig-frame))
+                 (default-spec (car default-and-facts))
+                 (facts (cdr default-and-facts))
+                 (header-info
+                  (when (or primary-phrase placement-path facts)
+                    (dp-action--build-header-info
+                     (or primary-phrase "tab")
+                     caller-fns alist facts include-inhibit placement-path)))
+                 (fb feedback)
                  (res (progn
                         (setq feedback nil)
                         (dp-window-utility-choose-tab-window
                          alist buffer
+                         :header-info header-info
+                         :default default-spec
                          :sources sources
                          :caller-action
                          '(:label "Use caller intent"
@@ -1016,122 +1427,223 @@ a cannot-prompt context."
                            :inactive-reason
                            "tab or frame target already chosen")
                          :initial-feedback fb))))
-            (pcase (plist-get res :action)
-              ('window
-               (let* ((win (plist-get res :window))
-                      (eff (plist-get res :alist))
-                      (disp-alist (if (eq win answering)
-                                      (cons '(inhibit-same-window . nil) eff)
-                                    eff)))
-                 (cond
-                  ((not (frame-live-p orig-frame))
-                   (message "disbuf-pivot: chosen frame is no longer live")
-                   (setq outcome '(frame-gone . nil)
-                         done t))
-                  ((window-live-p win)
-                   (let ((shown (dp-action--display-in-window
-                                 buffer win base-type disp-alist)))
-                     (if (eq shown 'fail)
-                         (setq outcome (cons 'fail 'fail)
-                               done t)
-                       (dp-action--apply-selection shown answering)
-                       (setq outcome (cons shown base-type)
-                             done t))))
-                  (t
-                   (setq feedback
-                         "disbuf-pivot: chosen window is no longer live")
-                   (message "%s" feedback)))))
-              ('split
-               (let ((win (plist-get res :window))
-                     (eff (plist-get res :alist)))
-                 (cond
-                  ((not (frame-live-p orig-frame))
-                   (message "disbuf-pivot: chosen frame is no longer live")
-                   (setq outcome '(frame-gone . nil)
-                         done t))
-                  ((window-live-p win)
-                   (let ((shown (dp-action--display-in-window
-                                 buffer win 'window eff)))
-                     (if (eq shown 'fail)
-                         (setq outcome (cons 'fail 'fail)
-                               done t)
-                       (dp-action--apply-selection shown answering)
-                       (setq outcome (cons shown 'window)
-                             done t))))
-                  (t
-                   (setq feedback
-                         "disbuf-pivot: chosen window is no longer live")
-                   (message "%s" feedback)))))
-              ('leave-undisplayed
-               (setq outcome (cons 'fail 'fail)
-                     done t))
-              (_
-               (setq outcome nil
-                     done t)))))
-        outcome))))
+            (if (not (frame-live-p orig-frame))
+                (progn
+                  (message "disbuf-pivot: chosen frame is no longer live")
+                  (setq outcome '(frame-gone . nil)
+                        done t))
+              (pcase (plist-get res :action)
+                ('window
+                 (let* ((win (plist-get res :window))
+                        (eff (plist-get res :alist))
+                        (disp-alist (if (eq win answering)
+                                        (cons '(inhibit-same-window . nil) eff)
+                                      eff)))
+                   (if (window-live-p win)
+                       (let ((shown (dp-action--display-in-window
+                                     buffer win 'reuse disp-alist)))
+                         (if (eq shown 'fail)
+                             (setq outcome (cons 'fail 'fail)
+                                   done t)
+                           (dp-action--apply-selection
+                            shown (if (window-live-p restore-win)
+                                      restore-win
+                                    answering))
+                           (setq outcome (cons shown 'reuse)
+                                 done t)))
+                     (setq feedback
+                           "disbuf-pivot: chosen window is no longer live")
+                     (message "%s" feedback))))
+                ('split
+                 (let ((win (plist-get res :window))
+                       (eff (plist-get res :alist)))
+                   (if (window-live-p win)
+                       (let ((shown (dp-action--display-in-window
+                                     buffer win 'window eff)))
+                         (if (eq shown 'fail)
+                             (setq outcome (cons 'fail 'fail)
+                                   done t)
+                           (dp-action--apply-selection
+                            shown (if (window-live-p restore-win)
+                                      restore-win
+                                    answering))
+                           (setq outcome (cons shown 'window)
+                                 done t)))
+                     (setq feedback
+                           "disbuf-pivot: chosen window is no longer live")
+                     (message "%s" feedback))))
+                ('leave-undisplayed
+                 (setq outcome (cons 'fail 'fail)
+                       done t))
+                (_
+                 (setq outcome nil
+                       done t)))))))
+      outcome)))
+
+(defun dp-action--restore-pre-pivot-context
+    (frame tab-index window alist
+           &optional switched-frame switched-tab
+           target-frame target-prev-tab-index target-tab-index)
+  "Restore pre-pivot FRAME, 1-based TAB-INDEX, and WINDOW after bypass.
+Honors `inhibit-switch-frame' in ALIST when switching back to FRAME,
+guards nested displays and tab-bar history with
+`disbuf-pivot-window-utility--in-prompt' and
+`disbuf-pivot-tab-bar--in-progress', and restores only live targets.
+SWITCHED-FRAME and SWITCHED-TAB force restoring FRAME or TAB-INDEX even
+when frame or tab selection functions are stubbed.  When TARGET-FRAME is
+a live frame different from FRAME whose active tab switched from
+TARGET-PREV-TAB-INDEX to TARGET-TAB-INDEX, restore TARGET-FRAME's tab
+before returning to FRAME."
+  (let ((dp-window-utility--in-prompt t)
+        (dp-tab-bar--in-progress t))
+    (when (and target-frame
+               (not (eq target-frame frame))
+               (frame-live-p target-frame)
+               (integerp target-prev-tab-index)
+               (not (eql target-prev-tab-index target-tab-index)))
+      (let ((target-tabs (dp-tab-bar--frame-tabs target-frame)))
+        (when (<= 1 target-prev-tab-index (length target-tabs))
+          (if (eq target-frame (selected-frame))
+              (tab-bar-select-tab target-prev-tab-index)
+            (when (framep target-frame)
+              (with-selected-frame target-frame
+                (tab-bar-select-tab target-prev-tab-index)))))))
+    (when (and frame (frame-live-p frame))
+      (when (or switched-frame (not (eq frame (selected-frame))))
+        (if (alist-get 'inhibit-switch-frame alist)
+            (select-frame frame)
+          (select-frame-set-input-focus frame)))
+      (when (integerp tab-index)
+        (let* ((tabs (dp-tab-bar--frame-tabs frame))
+               (cur0 (tab-bar--current-tab-index tabs)))
+          (when (and (<= 1 tab-index (length tabs))
+                     (or switched-tab
+                         (and (integerp cur0)
+                              (not (eql cur0 (1- tab-index))))))
+            (tab-bar-select-tab tab-index))))
+      (when (and (window-live-p window)
+                 (eq (window-frame window) frame)
+                 (or switched-frame switched-tab
+                     (not (eq window (selected-window)))))
+        (select-window window)))))
 
 (defun dp-action-tab (buffer alist)
-  "Display BUFFER in a tab, asking which and in which window.
-When `reusable-frames' is non-nil, use `tab-bar-get-buffer-tab' first,
-as `display-buffer-in-tab' does, and select the tab that already
-displays BUFFER.  Otherwise read a name with
-`disbuf-pivot-action--read-tab-name' and select or make that tab.
-If a chosen existing tab vanishes before selection, re-prompt with the
-tab prompt.  In the tab, reuse a window that already displays BUFFER; if
-there is none, run the dispatch prompt.  ALIST is the action alist of
-the display.  Return `(WINDOW . TYPE)' (`reuse' for an existing tab,
-`tab' for a new one, or `fail' when left undisplayed), or `nil' in a
+  "Display BUFFER in a tab via the tab prompt using ALIST.
+Prompts with the selected frame as tab prompt scope (never reading
+`disbuf-pivot-tab-prompt-scope'), adding every reusable tab from
+`reusable-frames' for `display-buffer-in-tab' (ignoring
+`ignore-current-tab' when gathering candidates and honoring it for the
+tab prompt default).  Evaluates function-valued `tab-name' and
+`tab-group' at most once per display call.
+
+Choosing an existing tab enables `tab-bar-mode' when `tab-bar-show' is
+non-nil, selects that tab (and its frame if on another frame), and runs
+the dispatch prompt inside it; bypassing from that dispatch prompt
+restores the pre-pivot frame, tab, and window before returning `nil'.
+Choosing a new tab binds `tab-bar-new-tab-choice' to `t', makes the tab,
+and displays BUFFER in its selected window with `window--display-buffer'
+type `tab' and no dispatch prompt.
+
+Return `(WINDOW . TYPE)', `(fail . fail)', or `nil' on bypass or in a
 cannot-prompt context."
   (unless (dp-window-utility-cannot-prompt-p)
-    (let* ((reusable (and (alist-get 'reusable-frames alist)
-                          (tab-bar-get-buffer-tab
-                           buffer
-                           (alist-get 'reusable-frames alist)
-                           (alist-get 'ignore-current-tab alist))))
-           (reusable-frame (and reusable (alist-get 'frame reusable)))
-           (reusable-index (and reusable (alist-get 'index reusable)))
-           (reusable-live
-            (and reusable
-                 (or (null reusable-frame)
-                     (not (framep reusable-frame))
-                     (frame-live-p reusable-frame))
-                 (or (null reusable-index)
-                     (< reusable-index
-                        (length (tab-bar-tabs
-                                 (and (framep reusable-frame)
-                                      reusable-frame))))))))
-      (if reusable-live
-          (progn
-            (let ((dp-window-utility--in-prompt t))
-              (when (and reusable-frame (frame-live-p reusable-frame))
-                (if (alist-get 'inhibit-switch-frame alist)
-                    (select-frame reusable-frame)
-                  (select-frame-set-input-focus reusable-frame)))
-              (when reusable-index
-                (tab-bar-select-tab (1+ reusable-index))))
-            (let ((res (dp-action--display-in-tab buffer alist 'reuse)))
+    (let* ((start-frame (selected-frame))
+           (start-window (selected-window))
+           (start-tab-index
+            (when-let* ((cur0 (tab-bar--current-tab-index
+                               (dp-tab-bar--frame-tabs start-frame))))
+              (1+ cur0)))
+           (prefix-p (bound-and-true-p dp-other-tab-prefix--in-progress))
+           (caller-fns (or dp-action--full-fns
+                           (dp-action--functions dp-action--action)))
+           (eff-fn
+            (or dp-action--effective-fn
+                (unless prefix-p
+                  (or (cl-find-if (lambda (f) (memq f dp-action--tab-functions))
+                                  caller-fns)
+                      'display-buffer-in-tab))))
+           (raw-tab-name (unless prefix-p (alist-get 'tab-name alist)))
+           (evaled-tab-name (when raw-tab-name
+                              (dp-action--eval-tab-entry
+                               raw-tab-name buffer alist)))
+           (resolved-tab-name (and (stringp evaled-tab-name)
+                                   (not (string-empty-p evaled-tab-name))
+                                   evaled-tab-name))
+           (group-cell (cons nil nil))
+           (done nil)
+           (outcome nil))
+      (while (not done)
+        (let* ((tab-res (dp-action--read-and-select-tab
+                         buffer alist
+                         :effective-fn eff-fn
+                         :tab-name resolved-tab-name
+                         :group-cell group-cell
+                         :prefix-p prefix-p))
+               (tab-type (plist-get tab-res :type)))
+          (if (eq tab-type 'tab)
+              (setq outcome (dp-action--display-in-tab buffer alist 'tab)
+                    done t)
+            (let* ((other-frame-p (plist-get tab-res :other-frame-p))
+                   (target-frame (plist-get tab-res :frame))
+                   (tab-name (plist-get tab-res :tab-name))
+                   (frame-name (plist-get tab-res :frame-name))
+                   (path (if other-frame-p
+                             (format "frame %S > tab %S" frame-name tab-name)
+                           (format "tab %S" tab-name)))
+                   (primary
+                    (cond
+                     (prefix-p "other tab")
+                     ((and caller-fns
+                           (not (memq (car caller-fns) dp-action--tab-functions)))
+                      (dp-action--function-effect-phrase
+                       (car caller-fns) (cdr-safe dp-action--action)))
+                     (t (or (plist-get tab-res :caller-phrase)
+                            (if (eq eff-fn 'display-buffer-in-new-tab)
+                                "new tab"
+                              "existing tab")))))
+                   (include-inhibit
+                    (cl-some (lambda (f) (memq f dp-action--reuse-functions))
+                             caller-fns))
+                   (res (dp-action--display-in-tab
+                         buffer alist 'reuse
+                         :placement-path path
+                         :primary-phrase primary
+                         :caller-fns caller-fns
+                         :include-inhibit-same include-inhibit
+                         :restore-window start-window)))
               (if (eq (car-safe res) 'frame-gone)
-                  (cons 'fail 'fail)
-                res)))
-        (let* ((type (dp-action--read-and-select-tab buffer alist))
-               (result (dp-action--display-in-tab
-                        buffer alist
-                        (if (eq type 'tab) 'tab 'reuse))))
-          (when result
-            (if (eq (car result) 'frame-gone)
-                (cons 'fail 'fail)
-              result)))))))
+                  (if (and other-frame-p
+                           (framep target-frame)
+                           (not (frame-live-p target-frame))
+                           (frame-live-p start-frame))
+                      (select-frame start-frame)
+                    (setq outcome (cons 'fail 'fail)
+                          done t))
+                (when (null res)
+                  (dp-action--restore-pre-pivot-context
+                   start-frame start-tab-index start-window alist
+                   other-frame-p
+                   (and (not other-frame-p)
+                        (integerp start-tab-index)
+                        (not (eql (plist-get tab-res :tab-index)
+                                  start-tab-index)))
+                   target-frame
+                   (plist-get tab-res :prev-tab-index)
+                   (plist-get tab-res :tab-index)))
+                (setq outcome res
+                      done t))))))
+      outcome)))
 
 (defun dp-action--frames (alist)
-  "Return the live visible frames the frame prompt can offer.
+  "Return the live visible top-level frames the frame prompt can offer.
 A `frame-predicate' entry in ALIST filters them, as it does for
-`display-buffer-use-some-frame'.  A child frame is not offered: it is a
-pop-up frame, not a frame the user chooses for a buffer."
+`display-buffer-use-some-frame'.  Child frames and minibuffer-only
+frames are excluded."
   (let ((frames
          (cl-remove-if-not
           (lambda (frame)
             (and (frame-live-p frame)
-                 (frame-visible-p frame)
+                 (eq (frame-visible-p frame) t)
                  (not (frame-parent frame))
                  (not (eq (frame-parameter frame 'minibuffer) 'only))))
           (frame-list)))
@@ -1141,84 +1653,228 @@ pop-up frame, not a frame the user chooses for a buffer."
       frames)))
 
 (defun dp-action--frame-candidates (frames)
-  "Return (NAME . FRAME) for FRAMES, disambiguating repeated names.
-A frame without a name is `frame'; a repeated name gets `<N>' appended,
-as the tab reader does for repeated tab names."
-  (let ((counts (make-hash-table :test 'equal))
-        (result nil))
-    (dolist (frame frames)
-      (let* ((raw (or (frame-parameter frame 'name) "frame"))
-             (count (gethash raw counts 0))
-             (name (if (= count 0) raw (format "%s<%d>" raw (1+ count)))))
-        (puthash raw (1+ count) counts)
-        (push (cons name frame) result)))
-    (nreverse result)))
+  "Return (NAME . FRAME) for FRAMES, disambiguating repeated frame names.
+A frame without a name is `frame'; a repeated frame name gets `<N>'
+appended, as the tab prompt does for repeated tab names."
+  (mapcar (lambda (pair) (cons (cdr pair) (car pair)))
+          (dp-tab-bar--disambiguate-frame-names frames)))
 
-(defun dp-action--ask-tab-p ()
-  "Return non-nil when the frame prompt should read a tab name.
+(defun dp-action--ask-tab-p (&optional frame)
+  "Return non-nil when the frame prompt should run the tab prompt on FRAME.
 Ask when `tab-bar-mode' is active, so the prompt can make a new tab even
-when the frame has one tab.  Also ask when the frame already has more
-than one tab."
+when FRAME has one tab.  Also ask when FRAME already has more than one
+tab."
   (or (bound-and-true-p tab-bar-mode)
-      (> (length (tab-bar-tabs)) 1)))
+      (> (length (dp-tab-bar--frame-tabs (when (framep frame) frame))) 1)))
+
+(defun dp-action--select-preselected-frame (frames alist)
+  "Return the preselected existing frame for `display-buffer-use-some-frame'.
+FRAMES is the list of offered live visible top-level frames already
+filtered by `frame-predicate' from ALIST."
+  (if (functionp (alist-get 'frame-predicate alist))
+      (car frames)
+    (let ((sel (selected-frame)))
+      (cl-find-if
+       (lambda (f)
+         (and (not (eq f sel))
+              (if (framep f) (get-lru-window f) t)))
+       frames))))
 
 (defun dp-action--frame (buffer alist)
-  "Display BUFFER in a frame, asking which frame and which window.
-Read a frame name; an existing name selects that frame, a new name makes
-a new frame with that name, and an empty name makes a new frame with
-the default name.  If a chosen existing frame vanishes before display,
-re-prompt with the frame prompt.  Selecting a frame gives it focus
-unless `inhibit-switch-frame'.  Read a tab name when `tab-bar-mode' is
-active or the frame has more than one tab, and select or make that tab.
-Then reuse a window of the tab that already displays BUFFER, or run the
-dispatch prompt.  ALIST is passed to the action functions.  Return the
-window, `fail', or `nil' in a cannot-prompt context."
+  "Display BUFFER in a frame via the frame prompt using ALIST.
+Offers live visible top-level frames filtered by `frame-predicate' with
+repeated frame names disambiguated.  `display-buffer-use-some-frame'
+places its preselected existing frame first in the candidate list and
+exposes it on `M-n' while keeping `completing-read' DEF empty;
+`display-buffer-pop-up-frame' and `pop-up-frames' have no existing-frame
+preselect.
+
+Choosing an existing frame selects or focuses it (honoring
+`inhibit-switch-frame'), runs the tab prompt when `tab-bar-mode' is
+active or the frame has more than one tab (using the chosen frame as tab
+prompt scope), and runs the dispatch prompt inside the chosen existing
+tab (bypassing from that dispatch prompt restores the pre-pivot frame,
+tab, and window before returning `nil') or displays directly in the
+selected window of a newly made tab with type `tab'.  Choosing an empty
+or new frame name makes a new frame (merging a new name into
+`pop-up-frame-parameters') and displays BUFFER in its selected window
+with type `frame'.
+
+Return the window, `fail', or `nil' on bypass or in a cannot-prompt
+context."
   (unless (dp-window-utility-cannot-prompt-p)
-    (let ((done nil)
-          (outcome nil))
+    (let* ((start-frame (selected-frame))
+           (start-window (selected-window))
+           (prefix-p (bound-and-true-p dp-other-frame-prefix--in-progress))
+           (caller-fns (or dp-action--full-fns
+                           (dp-action--functions dp-action--action)))
+           (eff-fn
+            (or dp-action--effective-fn
+                (unless prefix-p
+                  (or (cl-find-if (lambda (f) (memq f dp-action--frame-functions))
+                                  caller-fns)
+                      (and (window--pop-up-frames alist)
+                           'display-buffer-pop-up-frame)))))
+           (use-some-p (eq eff-fn 'display-buffer-use-some-frame))
+           (new-frame-p (eq eff-fn 'display-buffer-pop-up-frame))
+           (group-cell (cons nil nil))
+           (done nil)
+           (outcome nil))
       (while (not done)
         (let* ((frames (dp-action--frames alist))
                (candidates (dp-action--frame-candidates frames))
-               (names (mapcar #'car candidates))
-               (name (let ((dp-window-utility--in-prompt t))
-                       (completing-read
-                        "Frame (empty or a new name for a new frame): "
-                        names nil nil)))
-               (frame (cdr (assoc-string name candidates))))
-          (cond
-           ((and frame (framep frame) (not (frame-live-p frame)))
-            (message "disbuf-pivot: chosen frame is no longer live"))
-           (frame
-            (let ((tab-type nil))
+               (preselect-frame (when use-some-p
+                                  (dp-action--select-preselected-frame
+                                   frames alist)))
+               (preselect-pair (when preselect-frame
+                                 (rassq preselect-frame candidates)))
+               (preselect-name (car preselect-pair)))
+          (when preselect-pair
+            (setq candidates
+                  (cons preselect-pair (delq preselect-pair candidates))))
+          (let* ((names (mapcar #'car candidates))
+                 (param-name
+                  (let ((pn (alist-get
+                             'name (alist-get 'pop-up-frame-parameters alist))))
+                    (and (stringp pn) (not (string-empty-p pn)) pn)))
+                 (prompt
+                  (cond
+                   ((or prefix-p (and (not use-some-p) (not new-frame-p)))
+                    "Select or create frame: ")
+                   (use-some-p
+                    (if preselect-name
+                        (format "Select or create frame (caller: existing frame %S): "
+                                preselect-name)
+                      "Select or create frame (caller: existing frame): "))
+                   (param-name
+                    (format "Select or create frame (caller: new frame %S): "
+                            param-name))
+                   (t "Select or create frame (caller: new frame): ")))
+                 (raw-name
+                  (let ((dp-window-utility--in-prompt t))
+                    (dp-tab-bar--completing-read-with-preselect
+                     prompt names preselect-name nil
+                     '(:display-sort-function identity
+                       :cycle-sort-function identity))))
+                 (name (if (stringp raw-name)
+                           (substring-no-properties raw-name)
+                         ""))
+                 (entry (and (not (string-empty-p name))
+                             (assoc-string name candidates)))
+                 (frame (cdr entry))
+                 (chosen-frame-name (car entry)))
+            (cond
+             ((and frame (framep frame) (not (frame-live-p frame)))
+              (message "disbuf-pivot: chosen frame is no longer live"))
+             (frame
+              (let ((tab-res nil)
+                    (asked-tab nil))
+                (let ((dp-window-utility--in-prompt t))
+                  (if (alist-get 'inhibit-switch-frame alist)
+                      (select-frame frame)
+                    (select-frame-set-input-focus frame))
+                  (when (dp-action--ask-tab-p frame)
+                    (setq asked-tab t
+                          tab-res (dp-action--read-and-select-tab
+                                   buffer alist
+                                   :frame frame
+                                   :frame-name chosen-frame-name
+                                   :group-cell group-cell))))
+                (cond
+                 ((or (eq tab-res 'frame-gone)
+                      (and (framep frame) (not (frame-live-p frame))))
+                  (when (and (not (eq (selected-frame) start-frame))
+                             (frame-live-p start-frame))
+                    (let ((dp-window-utility--in-prompt t))
+                      (select-frame start-frame)))
+                  (message "disbuf-pivot: chosen frame is no longer live"))
+                 ((and asked-tab (eq (plist-get tab-res :type) 'tab))
+                  (let ((res (dp-action--display-in-tab buffer alist 'tab)))
+                    (setq outcome (and res (car res))
+                          done t)))
+                 (t
+                  (let* ((path (if asked-tab
+                                   (format "frame %S > tab %S"
+                                           chosen-frame-name
+                                           (plist-get tab-res :tab-name))
+                                 (format "frame %S" chosen-frame-name)))
+                         (primary
+                          (cond
+                           (prefix-p "other frame")
+                           ((and caller-fns
+                                 (not (memq (car caller-fns)
+                                            dp-action--frame-functions)))
+                            (dp-action--function-effect-phrase
+                             (car caller-fns) (cdr-safe dp-action--action)))
+                           (use-some-p
+                            (if preselect-name
+                                (format "existing frame %S" preselect-name)
+                              "existing frame"))
+                           (new-frame-p
+                            (if param-name
+                                (format "new frame %S" param-name)
+                              "new frame"))
+                           (t "other frame")))
+                         (include-inhibit
+                          (or use-some-p
+                              (cl-some (lambda (f)
+                                         (memq f dp-action--reuse-functions))
+                                       caller-fns)))
+                         (result (dp-action--display-in-tab
+                                  buffer alist 'reuse
+                                  :placement-path path
+                                  :primary-phrase primary
+                                  :caller-fns caller-fns
+                                  :include-inhibit-same include-inhibit
+                                  :restore-window start-window)))
+                    (if (eq (car-safe result) 'frame-gone)
+                        (when (and (not (eq (selected-frame) start-frame))
+                                   (frame-live-p start-frame))
+                          (let ((dp-window-utility--in-prompt t))
+                            (select-frame start-frame)))
+                      (when (null result)
+                        (let ((orig-start-tab
+                               (and (eq frame start-frame)
+                                    asked-tab
+                                    (plist-get tab-res :prev-tab-index))))
+                          (dp-action--restore-pre-pivot-context
+                           start-frame orig-start-tab start-window alist
+                           (not (eq frame start-frame))
+                           (and (integerp orig-start-tab)
+                                (not (eql (plist-get tab-res :tab-index)
+                                          orig-start-tab)))
+                           (and asked-tab frame)
+                           (and asked-tab (plist-get tab-res :prev-tab-index))
+                           (and asked-tab (plist-get tab-res :tab-index)))))
+                      (setq outcome (and result (car result))
+                            done t)))))))
+             (t
               (let ((dp-window-utility--in-prompt t))
-                (if (alist-get 'inhibit-switch-frame alist)
-                    (select-frame frame)
-                  (select-frame-set-input-focus frame))
-                (when (dp-action--ask-tab-p)
-                  (setq tab-type
-                        (dp-action--read-and-select-tab buffer alist frame))))
-              (cond
-               ((or (eq tab-type 'frame-gone)
-                    (and (framep frame) (not (frame-live-p frame))))
-                (message "disbuf-pivot: chosen frame is no longer live"))
-               (t
-                (let ((result (dp-action--display-in-tab
-                               buffer alist
-                               (if (eq tab-type 'tab) 'tab 'reuse))))
-                  (unless (eq (car-safe result) 'frame-gone)
-                    (setq outcome (and result (car result))
-                          done t)))))))
-           (t
-            (let ((dp-window-utility--in-prompt t))
-              (let ((window (display-buffer-pop-up-frame buffer alist)))
-                (when (and window (not (string-empty-p name)))
-                  (set-frame-parameter (window-frame window) 'name name))
-                (setq outcome (or window
-                                  (progn
-                                    (message
-                                     "disbuf-pivot: display-buffer-pop-up-frame returned nil")
-                                    'fail))
-                      done t)))))))
+                (let* ((frame-alist
+                        (if (string-empty-p name)
+                            alist
+                          (let* ((orig-params
+                                  (alist-get 'pop-up-frame-parameters alist))
+                                 (merged-params
+                                  (cons (cons 'name name)
+                                        (assq-delete-all
+                                         'name (copy-alist orig-params)))))
+                            (cons (cons 'pop-up-frame-parameters merged-params)
+                                  alist))))
+                       (window (display-buffer-pop-up-frame buffer frame-alist)))
+                  (when (and window
+                             (not (string-empty-p name))
+                             (not (equal (frame-parameter
+                                          (window-frame window) 'name)
+                                         name)))
+                    (set-frame-parameter (window-frame window) 'name name))
+                  (setq outcome
+                        (or window
+                            (progn
+                              (message
+                               "disbuf-pivot: display-buffer-pop-up-frame returned nil")
+                              'fail))
+                        done t))))))))
       outcome)))
 
 ;;; Effective-intent classifier and dispatch (Sections 3, 4, 9)
@@ -1441,10 +2097,14 @@ intent info and `Use caller intent'."
       ;; Section 3 step 4: empty caller's function list.
       (cond
        ((window--pop-up-frames alist)
-        (dp-action--frame buffer alist))
+        (let ((dp-action--effective-fn 'display-buffer-pop-up-frame)
+              (dp-action--full-fns nil))
+          (dp-action--frame buffer alist)))
        ((or (alist-get 'tab-name alist)
             (alist-get 'tab-group alist))
-        (car-safe (dp-action-tab buffer alist)))
+        (let ((dp-action--effective-fn 'display-buffer-in-tab)
+              (dp-action--full-fns nil))
+          (car-safe (dp-action-tab buffer alist))))
        ((alist-get 'inhibit-same-window alist)
         (dp-action--handle-other-window buffer alist))
        (t
@@ -1494,10 +2154,14 @@ intent info and `Use caller intent'."
                  :inactive-reason "no window displays the buffer")))))))
        ;; Tab intent.
        ((memq fn dp-action--tab-functions)
-        (car-safe (dp-action-tab buffer alist)))
+        (let ((dp-action--effective-fn fn)
+              (dp-action--full-fns full-fns))
+          (car-safe (dp-action-tab buffer alist))))
        ;; Frame intent.
        ((memq fn dp-action--frame-functions)
-        (dp-action--frame buffer alist))
+        (let ((dp-action--effective-fn fn)
+              (dp-action--full-fns full-fns))
+          (dp-action--frame buffer alist)))
        ;; Same-window intent.
        ((eq fn 'display-buffer-same-window)
         (dp-action--handle-same-window

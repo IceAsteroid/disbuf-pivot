@@ -4,6 +4,45 @@
 
 ### User-visible Changes
 
+- Add: Milestone 4 tab prompt scope and frame prompt rules.  Honor
+  `disbuf-pivot-tab-prompt-scope` outside the pivot (`nil`, `t`,
+  `visible`, `0`, or a specific frame, excluding child frames and
+  minibuffer-only frames) while keeping the pivot scoped to the selected
+  frame (or chosen frame in the frame prompt's tab step).  Standardize
+  prompt strings on `"Select or create tab"` and `"Select or create
+  frame"` with scope suffixes and caller intent (including `ignore
+  current tab` when `ignore-current-tab` is non-nil).  Implement
+  first-candidate preselection with empty `completing-read` `DEF` and
+  `M-n` support at and outside the pivot (via
+  `minibuffer-default-add-function` in the plain tab reader and frame
+  prompt, and `:add-history` in the consult tab reader).  Offer normal
+  candidates and existing-target selection for
+  `display-buffer-in-new-tab` and `display-buffer-pop-up-frame` /
+  `pop-up-frames`, preselect the target frame for
+  `display-buffer-use-some-frame`, and merge a typed new frame name into
+  `pop-up-frame-parameters`.  Gather every reusable tab from
+  `reusable-frames` for `display-buffer-in-tab` (honoring
+  `ignore-current-tab` only for the tab prompt default), evaluate
+  function-valued `tab-name` and `tab-group` at most once per display
+  call, bind `(tab-bar-new-tab-choice t)` when making a new tab at the
+  pivot, and enable `tab-bar-mode` when `tab-bar-show` is non-nil.
+  Widen `disbuf-pivot-tab-bar-show-extra-states` to accept `nil`, `t`,
+  or a subset of `(state frame windows group buffers)`, add
+  `disbuf-pivot-tab-bar-frame-face` and `disbuf-pivot-tab-bar-new-face`,
+  mark `(current)`, `(reuse)`, `(current, reuse)`, `(closed)`, and
+  `(new)` in the state column of a tab candidate annotation, show the
+  frame column automatically on multi-frame prompts and the buffer
+  column automatically on other-frame candidates, mark `(closed)` tab
+  history candidates relative to the prompt's scope, and skip previewing
+  out-of-frame, `(closed)`, and `(new)` candidates in the consult tab
+  reader.  Route existing tab and frame targets to the dispatch prompt
+  (skipping undisplayable windows in the dispatch prompt default,
+  showing `Path:`, keeping `[M-c]` inactive, and restoring the pre-pivot
+  frame, tab, and window on `M-b` bypass) and route new tabs and
+  frames directly to their selected window (`type = 'tab` or `'frame`)
+  with no dispatch prompt.  Align Commentary and docstrings in
+  `disbuf-pivot-tab-bar.el` and `disbuf-pivot-tab-bar-consult.el` with
+  `docs/DOCUMENTATION_CONVENTION.md`.
 - Add: dispatch prompt menu polish.  Rename
   `disbuf-pivot-eligible-label` and `disbuf-pivot-ineligible-label` to
   `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key`.  Always

@@ -5,8 +5,8 @@ Normative specification: `docs/DESIGN_RULESET.md`.
 
 ## Implementation milestones
 
-Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–3 implemented,
-milestones 4–6 remaining.  Order of work (see `docs/DESIGN_RULESET.md`
+Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–4 implemented,
+milestones 5–6 remaining.  Order of work (see `docs/DESIGN_RULESET.md`
 section 11):
 
 1. [x] Core options/faces, per-buffer `displayable` / `eligible` /
@@ -48,7 +48,7 @@ section 11):
    `shadow`); add the `placement-path` (`Path:`) part to
    `disbuf-pivot-header-info` (quoted frame/tab names when a prior frame
    prompt or tab prompt ran); and prefix window facts with `Fact: `.
-4. Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, `"Select or
+4. [x] Tab prompt scope (`disbuf-pivot-tab-prompt-scope`, `"Select or
    create tab"` / `"Select or create frame"` prompt strings with scope
    suffixes and caller intent, first-candidate preselection with empty
    `DEF` and `M-n` support at and outside the pivot, normal candidates

@@ -23,6 +23,7 @@
     (expect (default-value 'dp-exclude-conditions) :to-be nil)
     (expect (default-value 'dp-action-select) :to-be 'auto)
     (expect (default-value 'dp-tab-prompt-scope) :to-be nil)
+    (expect (default-value 'dp-tab-bar-show-extra-states) :to-be nil)
     (expect (default-value 'dp-window-keys)
             :to-equal '(?1 ?2 ?3 ?4 ?5 ?6 ?7 ?8 ?9))
     (expect (default-value 'dp-split-actions)
@@ -38,6 +39,7 @@
                    dp-exclude-conditions
                    dp-action-select
                    dp-tab-prompt-scope
+                   dp-tab-bar-show-extra-states
                    dp-window-keys
                    dp-split-actions
                    dp-menu-min-column-width
@@ -45,6 +47,12 @@
       (let ((widget (widget-convert (get sym 'custom-type))))
         (expect (widget-apply widget :match (default-value sym))
                 :to-be-truthy)))
+    (let ((widget (widget-convert (get 'dp-tab-bar-show-extra-states 'custom-type))))
+      (expect (widget-apply widget :match nil) :to-be-truthy)
+      (expect (widget-apply widget :match t) :to-be-truthy)
+      (expect (widget-apply widget :match '(state frame windows group buffers))
+              :to-be-truthy)
+      (expect (widget-apply widget :match '(state buffers)) :to-be-truthy))
     (dolist (sym '(dp-menu-min-column-width dp-menu-min-height))
       (let ((widget (widget-convert (get sym 'custom-type))))
         (expect (widget-apply widget :match 0) :to-be nil)
@@ -55,9 +63,11 @@
       (expect (member '(dp-tab-bar custom-group) members) :to-be-truthy)
       (expect (member '(dp-prefix custom-group) members) :to-be-truthy)))
 
-  (it "defines the active and inactive dispatch prompt key faces"
+  (it "defines the active and inactive dispatch prompt key faces and tab annotation faces"
     (expect (facep 'dp-active-key) :to-be-truthy)
-    (expect (facep 'dp-inactive-key) :to-be-truthy))
+    (expect (facep 'dp-inactive-key) :to-be-truthy)
+    (expect (facep 'dp-tab-bar-frame-face) :to-be-truthy)
+    (expect (facep 'dp-tab-bar-new-face) :to-be-truthy))
 
   (it "splits fairly by aspect ratio, falls back on tight axes, and handles dedicated windows"
     (delete-other-windows)
@@ -625,19 +635,20 @@
       (unwind-protect
           (progn
             ;; Recursive display during tab creation
-            (cl-letf (((symbol-function 'tab-bar-tabs)
-                       (lambda () '(((name . "one") (index . 0)))))
-                      ((symbol-function 'tab-bar-new-tab)
-                       (lambda (&rest _)
-                         (setq tab-nested-res (dp-action--display nested nil))))
-                      ((symbol-function 'tab-bar-rename-tab) #'ignore)
-                      ((symbol-function 'tab-bar-change-tab-group) #'ignore)
-                      ((symbol-function 'get-buffer-window) (lambda (&rest _) nil))
-                      ((symbol-function 'dp-window-utility-dispatch-prompt)
-                       (lambda (_b a &rest _)
-                         (list :action 'window :window w2 :alist a))))
-              (dp-action-tab buf '((tab-name . "fresh-tab")))
-              (expect tab-nested-res :to-be nil))
+            (let ((orig-tbm (bound-and-true-p tab-bar-mode)))
+              (unwind-protect
+                  (cl-letf (((symbol-function 'tab-bar-tabs)
+                             (lambda () '(((name . "one") (index . 0)))))
+                            ((symbol-function 'tab-bar-new-tab)
+                             (lambda (&rest _)
+                               (setq tab-nested-res (dp-action--display nested nil))))
+                            ((symbol-function 'tab-bar-rename-tab) #'ignore)
+                            ((symbol-function 'tab-bar-change-tab-group) #'ignore)
+                            ((symbol-function 'completing-read)
+                             (lambda (&rest _) "fresh-tab")))
+                    (dp-action-tab buf '((tab-name . "fresh-tab")))
+                    (expect tab-nested-res :to-be nil))
+                (unless orig-tbm (tab-bar-mode -1))))
 
             ;; Recursive display during frame creation
             (cl-letf (((symbol-function 'dp-action--frames) (lambda (&rest _) nil))
