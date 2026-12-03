@@ -4,6 +4,51 @@
 
 ### User-visible Changes
 
+- Add: Milestone 5 package prefix commands, frame candidate annotations,
+  informational `(reuse)` markers across all tab prompts at the pivot,
+  `reusable-frames` header phrasing, and `C-g` restoration.  Replace
+  `display-buffer-override-next-command` in `disbuf-pivot-prefix.el`
+  with a dedicated one-shot `display-buffer-overriding-action` wrapper
+  that owns the single `window--display-buffer` call (avoiding duplicate
+  `body-function` runs, `'same` `quit-restore` mutation, toggle
+  re-application, and `'fail` loss), preserves `C-u`, `digit-argument`,
+  and mouse sequences, disarms an already-armed package prefix command
+  cleanly before arming another (calling `prefix-command-update` on arm
+  and disarm), and remains armed during incidental displays from deeper
+  minibuffers, timers, process filters and sentinels, or recursive
+  display.  Wire all four package prefix commands to the dispatch
+  prompt, tab prompt, and frame prompt with all four header info parts
+  (summarizing the caller's ACTION in `Caller:` and labeling entries
+  from another matching `display-buffer-alist` entry as
+  `"display-buffer-alist"`), inactive `[M-c]`, and single-call `M-b`
+  bypass skipping the package's `display-buffer-alist` entry.  Allow
+  `disbuf-pivot-same-window-prefix` unprompted display during
+  `executing-kbd-macro` and `noninteractive` when displayable; scope
+  `disbuf-pivot-other-window-prefix` strictly to the current window
+  label scope (marking the selected window ineligible yet splittable,
+  defaulting to the first eligible `(reuse)` window else `(None)`);
+  scope `disbuf-pivot-other-tab-prefix` strictly to the selected frame
+  (preselecting the first non-current `(reuse)` tab else none); and
+  ignore `frame-predicate` in `disbuf-pivot-other-frame-prefix`
+  (preselecting the first non-current `(reuse)` frame else none).  Add
+  frame candidate annotations (`(current)`, `(reuse)`, `(current,
+  reuse)`) across all frame prompts and informational `(reuse)` in the
+  state column of a tab candidate annotation across all tab prompts at
+  the pivot (updating the frame prompt's tab step to preselect
+  `(current, reuse)`, else other `(reuse)`, else `(current)`).  Restore
+  the original frame, tab, and window on `C-g` and `M-b` in tab prompts,
+  frame prompts, and redirected child frames; drop top-level redirection
+  while following `frame-parent` up to the top-level frame for child
+  frames without `with-selected-window`; add non-default
+  `reusable-frames` phrasing (`"search all frames"`, `"search visible
+  frames"`, `"search current terminal"`, `"search frame \"NAME\""`)
+  under the package's `display-buffer-alist` entry with quoted frame
+  names in header info and `"Reuse in frame \"NAME\""`; merge
+  `disbuf-pivot-other-window-prefix-select` into
+  `disbuf-pivot-action-select`; and remove the Milestone 2 compatibility
+  bridge (`disbuf-pivot-window-utility-split-p`, its split-maximum
+  options, `disbuf-pivot-window-utility-choose-display-window`, and
+  `disbuf-pivot-window-utility-choose-tab-window`).
 - Add: Milestone 4 tab prompt scope and frame prompt rules.  Honor
   `disbuf-pivot-tab-prompt-scope` outside the pivot (`nil`, `t`,
   `visible`, `0`, or a specific frame, excluding child frames and

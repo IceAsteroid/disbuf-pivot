@@ -322,11 +322,13 @@ history candidates.  CANDIDATES-ALIST is the alist returned by
                          frame))
          buf-str win-count)
     (if is-current
-        (let ((wins (window-list target-frame 'no-minibuf)))
+        (let ((wins (ignore-errors (window-list target-frame 'no-minibuf))))
           (setq win-count (length wins)
                 buf-str (mapconcat (lambda (w) (buffer-name (window-buffer w)))
                                    wins " ")
-                group (or group (frame-parameter target-frame 'tab-bar-group))))
+                group (or group
+                          (ignore-errors
+                            (frame-parameter target-frame 'tab-bar-group)))))
       (if ws
           (let ((bufs (dp-tab-bar--extract-visible-buffers ws)))
             (setq win-count (max 1 (length bufs))

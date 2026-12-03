@@ -32,9 +32,9 @@ and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
   4-tier priority, `pop-up-frames`, and `display-buffer-reuse-frames`):
   when a reusable window exists, `disbuf-pivot-reuse` (`auto` or `ask`)
   either reuses it via unprompted display or opens the dispatch prompt
-  (offering `"Reuse in frame NAME"` when the preferred reusable window
-  is on another frame); when none exists, the classifier continues with
-  the next function in the caller's function list;
+  (offering `"Reuse in frame \"NAME\""` when the preferred reusable
+  window is on another frame); when none exists, the classifier
+  continues with the next function in the caller's function list;
 - runs the tab prompt or frame prompt for tab or frame actions
   (`display-buffer-in-tab`, `display-buffer-in-new-tab`,
   `display-buffer-pop-up-frame`, `display-buffer-use-some-frame`),
@@ -44,28 +44,34 @@ and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
   tab; both `display-buffer-use-some-frame` and
   `display-buffer-pop-up-frame` / `pop-up-frames` offer live visible
   top-level frames (filtered by `frame-predicate` with repeated frame
-  names disambiguated) and allow selecting an existing frame or making
-  a new frame.  Prompt strings use `"Select or create tab"` and
-  `"Select or create frame"` with caller intent (and `ignore current
-  tab` when `ignore-current-tab` is non-nil).  Preselection places the
-  tab prompt default or frame prompt default first in the candidate list
-  and exposes it on `M-n` while keeping `completing-read` `DEF` empty so
-  empty input always makes an unnamed new tab or frame.  For
-  `display-buffer-in-tab`, every reusable tab from `reusable-frames` is
-  added as a candidate (ignoring `ignore-current-tab` when gathering
-  candidates and honoring it for the tab prompt default); function-valued
-  `tab-name` and `tab-group` are evaluated once per display call.
-  Choosing an existing frame runs the tab prompt when `tab-bar-mode` is
-  active or that frame has more than one tab (using that frame as tab
-  prompt scope); choosing an existing tab or frame runs the dispatch
-  prompt inside it (skipping undisplayable windows in the dispatch prompt
-  default, showing `Path:`, and keeping `[M-c]` inactive).  Choosing a
-  new tab binds `(tab-bar-new-tab-choice t)` and displays directly in its
-  selected window (`type = 'tab`) with no dispatch prompt; choosing a new
-  frame merges any typed frame name into `pop-up-frame-parameters` and
-  displays directly in its selected window (`type = 'frame`).  Whenever
-  the package selects or makes a tab, it enables `tab-bar-mode` if
-  `tab-bar-show` is non-nil;
+  names disambiguated and frame candidate annotations `(current)`,
+  `(reuse)`, or `(current, reuse)`) and allow selecting an existing
+  frame or making a new frame.  Prompt strings use `"Select or create
+  tab"` and `"Select or create frame"` with caller intent (and `ignore
+  current tab` when `ignore-current-tab` is non-nil).  Preselection
+  places the tab prompt default or frame prompt default first in the
+  candidate list and exposes it on `M-n` while keeping
+  `completing-read` `DEF` empty so empty input always makes an unnamed
+  new tab or frame.  Every tab prompt at the pivot marks offered tabs
+  displaying the buffer with `(reuse)` in the state column of a tab
+  candidate annotation; for `display-buffer-in-tab`, every reusable tab
+  from `reusable-frames` is added as a candidate (ignoring
+  `ignore-current-tab` when gathering candidates and honoring it for the
+  tab prompt default), and function-valued `tab-name` and `tab-group`
+  are evaluated once per display call.  Choosing an existing frame runs
+  the tab prompt when `tab-bar-mode` is active or that frame has more
+  than one tab (using that frame as tab prompt scope); choosing an
+  existing tab or frame runs the dispatch prompt inside it (skipping
+  undisplayable windows in the dispatch prompt default, showing `Path:`,
+  and keeping `[M-c]` inactive).  Aborting (`C-g`) in the frame prompt's
+  tab step or pressing `M-b` or `C-g` in an existing target's dispatch
+  prompt restores the original frame, tab, and window.  Choosing a new
+  tab binds `(tab-bar-new-tab-choice t)` and displays directly in its
+  selected window (`type = 'tab`) with no dispatch prompt; choosing a
+  new frame merges any typed frame name into `pop-up-frame-parameters`
+  and displays directly in its selected window (`type = 'frame`).
+  Whenever the package selects or makes a tab, it enables `tab-bar-mode`
+  if `tab-bar-show` is non-nil;
 - displays directly in a displayable selected window for
   `display-buffer-same-window` when not inhibited; reports conflicts
   with `inhibit-same-window` under `disbuf-pivot-same-window-conflict`
@@ -94,7 +100,9 @@ and dynamic `pop-up-frames` and `display-buffer-reuse-frames`):
 
 `disbuf-pivot-action-functions` changes the functions and their order.
 `disbuf-pivot-action-select` (default `auto`) says whether the window
-chosen with the dispatch prompt is selected.  The dispatch prompt draws
+chosen with the dispatch prompt is selected across both
+`disbuf-pivot-action-mode` and `disbuf-pivot-prefix-mode`.  The
+dispatch prompt draws
 window labels on every window in the window label scope
 (`disbuf-pivot-active-key` and `disbuf-pivot-inactive-key` faces) and
 shows the dispatch prompt menu directly via
@@ -153,27 +161,53 @@ the bindings of `same-window-prefix`, `other-window-prefix`,
 built-in bindings return.  The mode changes key bindings; a built-in
 command invoked by name or from a menu is unchanged.
 
-The package provides four prefix commands.  Each uses the most recently
-used displayable window of the frame, or of the parent frame when a child
-frame is selected, when the selected window cannot display a buffer.
+The package provides four package prefix commands, each using a
+dedicated one-shot `display-buffer-overriding-action` wrapper that owns
+the single `window--display-buffer` call (preserving `C-u`,
+`digit-argument`, and mouse sequences, disarming an already-armed
+package prefix command before arming another, and remaining armed during
+incidental displays from deeper minibuffers, timers, process filters and
+sentinels, or recursive display).  Their dispatch prompt menu headers
+show all four header info parts (summarizing the caller's ACTION in
+`Caller:` and labeling entries from another `display-buffer-alist` entry
+as `"display-buffer-alist"`), keep `[M-c]` inactive, follow
+`disbuf-pivot-action-select` after a dispatch prompt, and skip the
+package's `display-buffer-alist` entry for that single `display-buffer`
+call on `M-b`.
 
-- `disbuf-pivot-same-window-prefix` displays the buffer in the same
-  window.
-- `disbuf-pivot-other-window-prefix` splits when
-  `disbuf-pivot-window-utility-split-p` allows it, and otherwise opens
-  the dispatch prompt.  It follows `reusable-frames`, passes
-  `inhibit-same-window` as the excluded window, and its
-  `disbuf-pivot-other-window-prefix-select` option controls the
-  selected window after the choice.
-- `disbuf-pivot-other-tab-prefix` reuses a tab that already displays the
-  buffer, and otherwise reads a tab name and asks for its window.  A
-  display made while the tab is made is left to the other display rules,
-  so the tab prompt does not run again.
-- `disbuf-pivot-other-frame-prefix` asks for a frame.  For an existing
-  frame it asks for its tab when `tab-bar-mode` is active or the frame
-  has more than one, then for its window; a new frame uses its selected
-  window.  A new frame name makes a new frame with that name; an empty
-  name makes a new frame with the default name.
+- `disbuf-pivot-same-window-prefix` displays directly in the selected
+  window when it is displayable (including during `executing-kbd-macro`
+  and `noninteractive`), and otherwise opens the dispatch prompt on
+  top-level frames (`Default: (None)` and `Fact: selected window cannot
+  display`).
+- `disbuf-pivot-other-window-prefix` opens the dispatch prompt scoped
+  strictly to the current window label scope (ignoring cross-frame
+  `reusable-frames`), marking the selected window ineligible yet
+  splittable, with the first eligible window displaying the buffer as
+  the dispatch prompt default (or `Default: (None)`).
+- `disbuf-pivot-other-tab-prefix` runs the tab prompt scoped strictly to
+  the selected frame (ignoring `disbuf-pivot-tab-prompt-scope` and
+  cross-frame `reusable-frames`), preselecting the first non-current
+  `(reuse)` tab if any; choosing an existing tab opens the dispatch
+  prompt inside it and choosing a new tab displays directly in its
+  selected window (`type = 'tab'`).
+- `disbuf-pivot-other-frame-prefix` runs the frame prompt over all live
+  visible top-level frames (ignoring `frame-predicate`), showing frame
+  candidate annotations and preselecting the first non-current `(reuse)`
+  frame if any.  Choosing an existing frame runs its tab prompt when
+  `tab-bar-mode` is active or it has more than one tab, then opens the
+  dispatch prompt inside an existing tab (or displays directly with
+  `type = 'tab'` for a new tab); choosing a new or empty name makes a
+  new frame and displays directly in its selected window
+  (`type = 'frame'`).
+
+Top-level frames never redirect to another window.  When invoked from a
+child frame, each package prefix command follows `frame-parent` up to
+the top-level frame (`disbuf-pivot-same-window-prefix` uses that frame's
+most recently used displayable window, or opens the dispatch prompt when
+none is displayable; `disbuf-pivot-other-window-prefix` makes all
+displayable windows on that frame eligible) and restores the original
+child frame on `M-b`, `C-g`, or a cannot-prompt nil return.
 
 ## Reading a tab name
 
@@ -276,15 +310,14 @@ Commentary.  The source files use `dp-` as a shorthand for
 - The frame prompt offers visible top-level frames only.  A repeated
   frame name is disambiguated; a new name makes a new frame with that
   name; an empty name makes a new frame.
-- The prefix commands search the selected frame, or its parent frame
-  when a child frame is selected.  A window in another frame is not
-  searched.  A caller's overriding action that is not one of these
+- Package prefix commands operate on the selected top-level frame (or
+  follow `frame-parent` up to the top-level frame when invoked from a
+  child frame).  A caller's overriding action that is not one of these
   commands is not changed.
-- When no other window can display the buffer, the other-window prefix
-  can use the selected window rather than fail.
-- The tests cover the action, the prefix commands, the tab and frame
-  targets, and the plain tab reader.  The consult tab reader preview is
-  checked by compilation and checkdoc, not by a full preview test.
+- The tests cover the package's `display-buffer-alist` entry, the
+  package prefix commands, the tab prompt, the frame prompt, and the
+  plain tab reader.  The consult tab reader preview is checked by
+  compilation and checkdoc, not by a full preview test.
 
 ## Development
 

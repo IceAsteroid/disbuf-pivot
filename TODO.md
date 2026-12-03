@@ -5,8 +5,8 @@ Normative specification: `docs/DESIGN_RULESET.md`.
 
 ## Implementation milestones
 
-Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–4 implemented,
-milestones 5–6 remaining.  Order of work (see `docs/DESIGN_RULESET.md`
+Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5 implemented,
+milestone 6 remaining.  Order of work (see `docs/DESIGN_RULESET.md`
 section 11):
 
 1. [x] Core options/faces, per-buffer `displayable` / `eligible` /
@@ -72,7 +72,7 @@ section 11):
    window with no dispatch prompt), and Commentary/docstring term
    cleanup in `disbuf-pivot-tab-bar.el` and
    `disbuf-pivot-tab-bar-consult.el`.
-5. Package prefix commands: dedicated one-shot
+5. [x] Package prefix commands: dedicated one-shot
    `display-buffer-overriding-action` wrapper (avoiding
    `display-buffer-override-next-command`'s double
    `window--display-buffer` call, preserving `C-u` and mouse sequences,

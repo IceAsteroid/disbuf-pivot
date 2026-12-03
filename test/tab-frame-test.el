@@ -478,7 +478,9 @@
           ;;; ---- the other-tab prefix
           (let ((noninteractive nil))
             (cl-letf (((symbol-function 'dp-action-tab)
-                       (lambda (_buffer _alist) (cons w2 'tab))))
+                       (lambda (buffer alist)
+                         (cons (window--display-buffer buffer w2 'tab alist)
+                               'tab))))
               (dp-other-tab-prefix)
               (let ((win (display-buffer (get-buffer-create "*otp*"))))
                 (check "other-tab prefix: the tab step decides"
@@ -487,10 +489,11 @@
           (let ((noninteractive nil)
                 (calls 0))
             (cl-letf (((symbol-function 'dp-action-tab)
-                       (lambda (_buffer _alist)
+                       (lambda (buffer alist)
                          (setq calls (1+ calls))
                          (display-buffer (get-buffer-create "*nested*"))
-                         (cons w2 'tab))))
+                         (cons (window--display-buffer buffer w2 'tab alist)
+                               'tab))))
               (dp-other-tab-prefix)
               (let ((win (display-buffer (get-buffer-create "*outer*"))))
                 (check "other-tab prefix: a nested display does not ask again"
@@ -500,7 +503,8 @@
           ;;; ---- the other-frame prefix
           (let ((noninteractive nil))
             (cl-letf (((symbol-function 'dp-action--frame)
-                       (lambda (_buffer _alist) w2)))
+                       (lambda (buffer alist)
+                         (window--display-buffer buffer w2 'frame alist))))
               (dp-other-frame-prefix)
               (let ((win (display-buffer (get-buffer-create "*ofp*"))))
                 (check "other-frame prefix: the frame step decides"
@@ -509,11 +513,11 @@
           (let ((noninteractive nil)
                 (calls 0))
             (cl-letf (((symbol-function 'dp-action--frame)
-                       (lambda (_buffer _alist)
+                       (lambda (buffer alist)
                          (setq calls (1+ calls))
                          (when (= calls 1)
                            (display-buffer (get-buffer-create "*nested-frame*")))
-                         w2)))
+                         (window--display-buffer buffer w2 'frame alist))))
               (dp-other-frame-prefix)
               (let ((win (display-buffer (get-buffer-create "*outer-frame*"))))
                 (check "other-frame prefix: a nested display does not ask again"
@@ -795,7 +799,7 @@
                         :to-equal
                         "Select or create tab (caller: existing tab \"docs\", ignore current tab): ")
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: existing tab \"docs\"")
+                        :to-equal "Caller: existing tab \"docs\", search all frames")
                 ;; Annotations with show-extra-states = nil on multi-frame prompt:
                 ;; - docs (other frame, index 2): state [2] (reuse), auto frame:F2, auto buffer *m4-reuse-buf*
                 ;; - main (selected frame): state [1] (current, reuse), auto frame:F1, NO buffer
@@ -862,7 +866,8 @@
                         "Select or create tab (caller: new tab, ignore current tab): ")
                 (expect (plist-get (nthcdr 6 (assoc "docs" seen-cands)) :reuse) :to-be t)
                 (expect (plist-get (nthcdr 6 (assoc "docs" seen-cands)) :preselect) :to-be nil)
-                (expect (plist-get seen-header :caller-intent) :to-equal "Caller: new tab"))))
+                (expect (plist-get seen-header :caller-intent)
+                        :to-equal "Caller: new tab, search all frames"))))
         (kill-buffer buf)
         (kill-buffer other))))
 

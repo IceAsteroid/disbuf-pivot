@@ -65,45 +65,15 @@
 (setq w1 (selected-window))
 (setq w2 (split-window w1 nil 'below))
 
-;;; ---- legacy prefix split bridge: under the maximum, prefix splits
-(let ((windows (list w1 w2)))
-  (cl-letf (((symbol-function 'dp-window-utility--scope-windows)
-             (lambda (&optional _) windows)))
-    (let ((dp-window-utility-split-maximum 3))
-      (check "legacy split bridge: two windows are under a maximum of three"
-             (dp-window-utility-split-p)))
-    (let ((dp-window-utility-split-maximum 2))
-      (check "legacy split bridge: two windows are not under a maximum of two"
-             (not (dp-window-utility-split-p))))
-    (set-window-dedicated-p w2 t)
-    (let ((dp-window-utility-split-maximum 2)
-          (dp-window-utility-split-maximum-exclude-dedicated t))
-      (check "legacy split bridge: a dedicated window is left out"
-             (dp-window-utility-split-p)))
-    (let ((dp-window-utility-split-maximum 2)
-          (dp-window-utility-split-maximum-exclude-dedicated nil))
-      (check "legacy split bridge: a dedicated window is counted when not excluded"
-             (not (dp-window-utility-split-p))))
-    (set-window-dedicated-p w2 nil)))
-(let ((side (display-buffer-in-side-window (get-buffer-create "*side-free*")
-                                           '((side . right))))
-      (windows nil))
-  (setq windows (list w1 side))
-  (cl-letf (((symbol-function 'dp-window-utility--scope-windows)
-             (lambda (&optional _) windows)))
-    (let ((dp-window-utility-split-maximum 2)
-          (dp-window-utility-split-maximum-exclude-side t))
-      (check "legacy split bridge: a side window is left out"
-             (dp-window-utility-split-p)))
-    (let ((dp-window-utility-split-maximum 2)
-          (dp-window-utility-split-maximum-exclude-side nil)
-          (dp-window-utility-split-maximum-exclude-dedicated nil))
-      (check "legacy split bridge: a side window is counted when not excluded"
-             (not (dp-window-utility-split-p)))))
-  (delete-window side))
-
-;; Disable legacy prefix auto-split for the remaining prefix checks below.
-(setq dp-window-utility-split-maximum 0)
+;;; ---- legacy Milestone 2 compatibility bridge and prefix select option removed
+(check "legacy bridge symbols and other-window-prefix-select are removed"
+       (and (not (fboundp 'dp-window-utility-split-p))
+            (not (boundp 'dp-window-utility-split-maximum))
+            (not (boundp 'dp-window-utility-split-maximum-exclude-side))
+            (not (boundp 'dp-window-utility-split-maximum-exclude-dedicated))
+            (not (fboundp 'dp-window-utility-choose-display-window))
+            (not (fboundp 'dp-window-utility-choose-tab-window))
+            (not (boundp 'dp-other-window-prefix-select))))
 
 ;;; ---- the rule, with the batch gate lifted and dispatch prompt exercised
 (let ((noninteractive nil))
@@ -245,17 +215,17 @@
       (check "a list without the chooser never prompts" (= calls 0))))
   (set-window-dedicated-p w1 nil))
 
-;;; ---- the prefix bridge: ineligible choice keeps prompt open until valid
-(let ((noninteractive nil)
-      (pop-up-windows nil)
-      (calls 0)
-      (messages nil))
+;;; ---- other-window prefix: ineligible choices keep prompt open until valid
+(let* ((noninteractive nil)
+       (pop-up-windows nil)
+       (w3 (split-window w2 nil 'right))
+       (calls 0)
+       (messages nil))
+  (select-window w1)
   (set-window-dedicated-p w2 t)
   (dp-other-window-prefix)
-  (let ((keys (list [?2] [?1])))
-    (cl-letf (((symbol-function 'display-buffer-pop-up-window)
-               (lambda (&rest _) nil))
-              ((symbol-function 'dp-window-utility--read-key-vector)
+  (let ((keys (list [?1] [?2] [?3])))
+    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
                (lambda (&rest _)
                  (setq calls (1+ calls))
                  (pop keys)))
@@ -263,110 +233,106 @@
                (lambda (format-string &rest args)
                  (push (apply #'format format-string args) messages))))
       (let ((result (display-buffer (get-buffer-create "*t9*"))))
-        (check "prefix: a dedicated choice keeps the prompt open" (= calls 2))
-        (check "prefix: echo area reports ineligibility reason"
-               (cl-some (lambda (m) (string-match-p "dedicated to" m))
-                        messages))
-        (check "prefix: the buffer is in the second choice"
-               (eq (window-buffer w1) (get-buffer "*t9*")))
-        (check "prefix: the display returns that window" (eq result w1)))))
-  (set-window-dedicated-p w2 nil))
+        (check "prefix: selected and dedicated choices keep the prompt open"
+               (= calls 3))
+        (check "prefix: echo area reports excluded and dedicated reasons"
+               (and (cl-some (lambda (m) (string-match-p "other-window-prefix" m))
+                             messages)
+                    (cl-some (lambda (m) (string-match-p "dedicated to" m))
+                             messages)))
+        (check "prefix: the buffer is in the eligible choice"
+               (eq (window-buffer w3) (get-buffer "*t9*")))
+        (check "prefix: the display returns that window" (eq result w3)))))
+  (set-window-dedicated-p w2 nil)
+  (delete-window w3))
 
-;;; ---- the prefix legacy split bridge splits under the maximum
+;;; ---- other-window prefix does not auto-split
 (let ((noninteractive nil)
-      (pop-up-windows nil)
+      (pop-up-windows t)
       (split-calls 0)
-      (ask-calls 0)
-      (dp-window-utility-split-maximum 4))
+      (ask-calls 0))
   (select-window w1)
-  (cl-letf (((symbol-function 'dp-window-utility--scope-windows)
-             (lambda (&optional _) (list w1 w2)))
-            ((symbol-function 'display-buffer-pop-up-window)
+  (cl-letf (((symbol-function 'display-buffer-pop-up-window)
              (lambda (_buffer _alist) (setq split-calls (1+ split-calls)) w2))
             ((symbol-function 'dp-window-utility-dispatch-prompt)
-             (lambda (&rest _) (setq ask-calls (1+ ask-calls)) nil)))
+             (lambda (_b a &rest _)
+               (setq ask-calls (1+ ask-calls))
+               (list :action 'window :window w2 :alist a))))
     (dp-other-window-prefix)
-    (let ((result (display-buffer (get-buffer-create "*prefix-split*"))))
-      (check "prefix: under the maximum, the split decides"
+    (let ((result (display-buffer (get-buffer-create "*prefix-no-split*"))))
+      (check "prefix: other-window-prefix prompts instead of auto-splitting"
              (and (eq result w2)
-                  (= split-calls 1)
-                  (= ask-calls 0))))))
+                  (= split-calls 0)
+                  (= ask-calls 1))))))
 
-;;; ---- the prefix's select option
+;;; ---- unified disbuf-pivot-action-select governs package prefix commands
 (let ((noninteractive nil)
       (pop-up-windows nil))
   (select-window w1)
-  (let ((dp-other-window-prefix-select t))
+  (let ((dp-action-select t))
     (dp-other-window-prefix)
-    (cl-letf (((symbol-function 'display-buffer-pop-up-window)
-               (lambda (&rest _) nil))
-              ((symbol-function 'dp-window-utility--read-key-vector)
+    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
                (lambda (&rest _) [?2])))
       (display-buffer (get-buffer-create "*t10*"))
       (check "prefix select t: the chosen window is selected"
              (eq (selected-window) w2))))
-  (setq display-buffer-overriding-action '(nil . nil))
   (select-window w1)
-  (let ((dp-other-window-prefix-select 'auto))
+  (let ((dp-action-select 'auto))
     (dp-other-window-prefix)
-    (cl-letf (((symbol-function 'display-buffer-pop-up-window)
-               (lambda (&rest _) nil))
-              ((symbol-function 'dp-window-utility--read-key-vector)
+    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
                (lambda (&rest _) [?2])))
       (display-buffer (get-buffer-create "*t11*"))
       (check "prefix select auto: the selection is unchanged"
              (eq (selected-window) w1))))
-  (setq display-buffer-overriding-action '(nil . nil))
   (select-window w1)
-  (let ((dp-other-window-prefix-select nil))
+  (let ((dp-action-select nil)
+        (post-command-hook nil))
     (dp-other-window-prefix)
-    (cl-letf (((symbol-function 'display-buffer-pop-up-window)
-               (lambda (&rest _) nil))
-              ((symbol-function 'dp-window-utility--read-key-vector)
+    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
                (lambda (&rest _) [?2])))
       (pop-to-buffer (get-buffer-create "*t12*") t))
     (check "prefix select nil: the caller selected during the command"
            (eq (selected-window) w2))
     (run-hooks 'post-command-hook)
     (check "prefix select nil: the selection returns at the end"
-           (eq (selected-window) w1)))
-  (setq display-buffer-overriding-action '(nil . nil)))
+           (eq (selected-window) w1))))
 
-;;; ---- the prefix's excluded window for inhibit-same-window
+;;; ---- other-window prefix excludes selected window unconditionally
 (let ((noninteractive nil)
       (pop-up-windows nil)
       (seen-excluded nil))
   (select-window w1)
-  (cl-letf (((symbol-function 'display-buffer-pop-up-window)
-             (lambda (&rest _) nil))
-            ((symbol-function 'dp-window-utility-dispatch-prompt)
+  (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
              (lambda (_b a &rest args)
                (setq seen-excluded (plist-get args :excluded-window))
                (list :action 'window :window w2 :alist a))))
-    (unwind-protect
-        (progn
-          (dp-other-window-prefix)
-          (display-buffer
-           (get-buffer-create "*prefix-scope*")
-           '(nil (reusable-frames . visible)
-             (inhibit-same-window . t)))
-          (check "prefix: inhibit-same-window excludes selected window"
-                 (eq seen-excluded w1)))
-      (setq display-buffer-overriding-action '(nil . nil)))))
+    (dp-other-window-prefix)
+    (display-buffer
+     (get-buffer-create "*prefix-scope*")
+     '(nil (reusable-frames . visible)))
+    (check "prefix: other-window-prefix excludes selected window"
+           (eq seen-excluded w1))))
 
-;;; ---- the prefix commands search the parent frame
+;;; ---- child-frame redirection walks all frame-parent hops to top-level frame
 (let ((windows (list w1 w2))
       (seen nil))
-  (cl-letf (((symbol-function 'selected-frame) (lambda () 'child))
-            ((symbol-function 'frame-parent)
-             (lambda (frame) (and (eq frame 'child) 'parent)))
+  (cl-letf (((symbol-function 'frame-parent)
+             (lambda (frame)
+               (pcase frame
+                 ('grandchild 'child)
+                 ('child 'parent)
+                 (_ nil))))
+            ((symbol-function 'frame-live-p)
+             (lambda (frame) (memq frame '(grandchild child parent))))
             ((symbol-function 'window-list)
              (lambda (frame &optional _minibuf)
                (setq seen frame)
                windows)))
-    (let ((result (dp-prefix--find-last-active-window)))
-      (check "prefix: a child frame searches its parent frame"
-             (and (eq seen 'parent)
+    (let* ((top (dp-prefix--top-level-frame 'grandchild))
+           (result (dp-prefix--find-mru-displayable-window top)))
+      (check "prefix: child frame walks all frame-parent hops to top-level frame"
+             (and (eq top 'parent)
+                  (eq seen 'parent)
                   (memq result windows))))))
 
 ;;; ---- the core entry does not auto-split; it prompts instead
@@ -408,22 +374,28 @@
 (check "prefix mode off: C-x 4 1 runs the built-in command"
        (eq (key-binding (kbd "C-x 4 1")) #'same-window-prefix))
 
-;;; ---- the same-window prefix uses the most recently used displayable window
+;;; ---- same-window prefix opens dispatch prompt when top-level selected window cannot display
 (let ((noninteractive nil)
       (pop-up-windows nil))
   (delete-other-windows)
   (let* ((displayable (selected-window))
          (dedicated (split-window displayable nil 'below))
-         (probe (get-buffer-create "*same-window-prefix*")))
+         (probe (get-buffer-create "*same-window-prefix*"))
+         (prompt-calls 0))
     (select-window dedicated)
     (set-window-dedicated-p dedicated t)
     (dp-same-window-prefix)
-    (let ((window (display-buffer probe)))
-      (check "same-window prefix: the displayable window gets the buffer"
-             (and (eq window displayable)
-                  (eq (window-buffer displayable) probe)))
-      (check "same-window prefix: the dedicated window keeps its buffer"
-             (not (eq (window-buffer dedicated) probe))))
+    (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+               (lambda (_b a &rest _)
+                 (setq prompt-calls (1+ prompt-calls))
+                 (list :action 'window :window displayable :alist a))))
+      (let ((window (display-buffer probe)))
+        (check "same-window prefix: top-level dedicated window prompts instead of redirecting"
+               (and (= prompt-calls 1)
+                    (eq window displayable)
+                    (eq (window-buffer displayable) probe)))
+        (check "same-window prefix: the dedicated window keeps its buffer"
+               (not (eq (window-buffer dedicated) probe)))))
     (set-window-dedicated-p dedicated nil)
     (delete-window dedicated)))
 

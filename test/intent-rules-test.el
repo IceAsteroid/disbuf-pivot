@@ -181,7 +181,7 @@
                 (expect (plist-get seen-opts :default)
                         :to-equal (list :window w2 :role "reuse"))
                 (expect (plist-get (plist-get seen-opts :header-info) :caller-intent)
-                        :to-equal "Caller: reuse; else new frame")
+                        :to-equal "Caller: reuse, search current terminal; else new frame")
                 (expect (car (plist-get (plist-get seen-opts :header-info) :window-facts))
                         :to-match "\\[2\\]")))
             ;;    when NOT visible anywhere: falls through to frame prompt
@@ -304,12 +304,12 @@
                              (reusable-frames . t)))
                       :to-be w-other)
               (expect (plist-get seen-opts :caller-action)
-                      :to-equal '(:label "Reuse in frame OtherFrame"
+                      :to-equal '(:label "Reuse in frame \"OtherFrame\""
                                   :action reuse-other-frame))
               (expect (plist-get seen-opts :default)
                       :to-equal '(:action reuse-other-frame))
               (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
-                      :to-equal '("window in frame OtherFrame displays the buffer"))
+                      :to-equal '("window in frame \"OtherFrame\" displays the buffer"))
               (expect (memq f2 raised) :to-be-truthy))
             ;; With (inhibit-switch-frame . t), frame is NOT raised
             (setq raised nil)
@@ -1485,7 +1485,7 @@
                         ((symbol-function 'dp-window-utility--scope-windows)
                          (lambda (&optional _) nil)))
                 (expect (dp-action--format-window-list-fact (list w1 w2))
-                        :to-equal "windows in frame Work display the buffer")))
+                        :to-equal "windows in frame \"Work\" display the buffer")))
 
             ;; 8. dp-action-choose-window reports reuse window facts when reuse was not run first
             (set-window-buffer w1 other)

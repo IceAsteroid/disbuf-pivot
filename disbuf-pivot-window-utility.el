@@ -1921,61 +1921,6 @@ itself when it runs, so no later command sees it.  This is the way
                 (remove-hook 'post-command-hook postfun))))
       (add-hook 'post-command-hook postfun))))
 
-;;; Legacy prefix compatibility bridge (removed in Milestone 5)
-
-(defcustom dp-window-utility-split-maximum 4
-  "Legacy split threshold consulted only by `disbuf-pivot-other-window-prefix'.
-Not consulted by the redesigned core `display-buffer-alist' entry."
-  :group 'windows
-  :type 'integer)
-
-(defcustom dp-window-utility-split-maximum-exclude-side t
-  "Legacy option leaving side windows out of the prefix split count.
-See `disbuf-pivot-window-utility-split-maximum'."
-  :group 'windows
-  :type 'boolean)
-
-(defcustom dp-window-utility-split-maximum-exclude-dedicated t
-  "Legacy option leaving dedicated windows out of the prefix split count.
-See `disbuf-pivot-window-utility-split-maximum'."
-  :group 'windows
-  :type 'boolean)
-
-(defun dp-window-utility-split-p ()
-  "Return non-nil when the legacy prefix split count is below its maximum.
-Not consulted by the redesigned core `display-buffer-alist' entry."
-  (let ((count (cl-count-if
-                (lambda (window)
-                  (and (not (and dp-window-utility-split-maximum-exclude-side
-                                 (window-parameter window 'window-side)))
-                       (not (and dp-window-utility-split-maximum-exclude-dedicated
-                                 (window-dedicated-p window)))))
-                (dp-window-utility--scope-windows))))
-    (< count dp-window-utility-split-maximum)))
-
-(defun dp-window-utility-choose-display-window
-    (scope ignore-current &optional _mode-line buffer alist)
-  "Compatibility bridge choosing a window via the dispatch prompt.
-SCOPE must be non-nil.  When IGNORE-CURRENT is non-nil, mark the
-selected window ineligible.  BUFFER and ALIST are forwarded to
-`disbuf-pivot-window-utility-dispatch-prompt'.  Return the chosen or
-newly split window, or `nil'."
-  (when (and scope (not (dp-window-utility-cannot-prompt-p)))
-    (let ((res (dp-window-utility-dispatch-prompt
-                buffer alist
-                :excluded-window (and ignore-current (selected-window)))))
-      (pcase (plist-get res :action)
-        ((or 'window 'split) (plist-get res :window))
-        (_ nil)))))
-
-(defun dp-window-utility-choose-tab-window (alist &optional buffer &rest args)
-  "Run the dispatch prompt for the selected frame for ALIST and BUFFER.
-Optional keyword ARGS are forwarded to
-`disbuf-pivot-window-utility-dispatch-prompt'.  Return a dispatch prompt
-result plist or `nil' in a cannot-prompt context."
-  (unless (dp-window-utility-cannot-prompt-p)
-    (apply #'dp-window-utility-dispatch-prompt buffer alist args)))
-
 (provide 'dp-window-utility)
 
 ;; Local Variables:
