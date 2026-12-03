@@ -103,8 +103,8 @@ entries below are this package's terms, grouped by concept.
   fallback placement), not a raw Lisp symbol or alist cell.  The caller
   intent info is the part of header info that summarizes the caller's
   ACTION alone: its primary intent, the effects of its primary intent
-  and the caller's action alist entries, and the caller's fallback chain
-  (for a package prefix command, the user's prefix request).
+  and the caller's action alist entries, and the caller's fallback
+  chain.
 - **same-window conflict** — a `display-buffer` call whose effective
   action function is `display-buffer-same-window` while
   `inhibit-same-window` is non-nil in the combined action alist.
@@ -198,7 +198,7 @@ entries below are this package's terms, grouped by concept.
   `frame-predicate`; an existing name selects the frame, a new name
   makes a named frame, and an empty name makes a new frame with the
   default name.  The frame prompt default is the preselected existing
-  frame or a new frame with the default name.
+  frame, if any.
 - **plain tab reader**, **consult tab reader** — the plain tab reader
   is the built-in `completing-read` implementation used when
   `disbuf-pivot-tab-bar-read-function` is nil.  The consult tab reader
@@ -218,6 +218,9 @@ entries below are this package's terms, grouped by concept.
   column, etc., of a tab candidate annotation).  A tab history candidate
   is a name from tab history matching no offered existing tab in the
   current prompt, marked `(closed)` relative to that prompt's scope.
+- **frame candidate annotation** — the text the package appends to a
+  frame prompt candidate (`(current)`, `(reuse)`, or `(current,
+  reuse)`).
 
 ### Outcomes and contexts
 

@@ -75,12 +75,32 @@ section 11):
 5. Package prefix commands: dedicated one-shot
    `display-buffer-overriding-action` wrapper (avoiding
    `display-buffer-override-next-command`'s double
-   `window--display-buffer` call) wired to the dispatch prompt, tab
-   prompt, and frame prompt (with caller intent info stating the user's
-   prefix request); merge `disbuf-pivot-other-window-prefix-select` into
-   `disbuf-pivot-action-select`; remove the Milestone 2 compatibility
-   bridge (`disbuf-pivot-window-utility-split-p` and legacy helpers) and
-   stale docstrings in `disbuf-pivot-prefix.el`.
+   `window--display-buffer` call, preserving `C-u` and mouse sequences,
+   disarming an already-armed package prefix command cleanly, and
+   remaining armed on incidental displays) wired to the dispatch prompt,
+   tab prompt, and frame prompt.  Keep standard four-part header info
+   (showing the caller's ACTION in `Caller:`), keep `[M-c]` inactive
+   across all four package prefix commands, and skip the package's
+   `display-buffer-alist` entry for that call on `M-b`.  Allow
+   `disbuf-pivot-same-window-prefix` unprompted display in
+   `executing-kbd-macro` and `noninteractive` when the selected window
+   is displayable; scope `disbuf-pivot-other-window-prefix` strictly to
+   the current window label scope (`Default:` is the first eligible
+   non-selected `(reuse)` window else `(None)`); scope
+   `disbuf-pivot-other-tab-prefix` strictly to the selected frame; and
+   ignore `frame-predicate` in `disbuf-pivot-other-frame-prefix`.  Add
+   frame candidate annotations (`(current)` / `(reuse)`) and
+   informational `(reuse)` in the state column of a tab candidate
+   annotation across every pivot tab prompt with Section 6–7
+   preselection rules, restore the original frame, tab, and window on
+   `C-g` in `dp-action-tab` and `dp-action--frame`, drop top-level
+   redirection while walking all `frame-parent` hops for child frames
+   without `with-selected-window`, and add non-prefix `reusable-frames`
+   header phrasing with quoted frame names.  Merge
+   `disbuf-pivot-other-window-prefix-select` into
+   `disbuf-pivot-action-select`, and remove the Milestone 2
+   compatibility bridge (`disbuf-pivot-window-utility-split-p` and
+   legacy helpers) and stale docstrings in `disbuf-pivot-prefix.el`.
 6. Buttercup test coverage for `docs/DESIGN_RULESET.md` sections 2–10;
    drop `ace-window` (and `avy`) from `Package-Requires`, `Makefile`,
    and CI; sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and the
@@ -101,13 +121,14 @@ Deferred; currently `Respect` in `docs/DESIGN_RULESET.md`.
 
 ### Package prefix commands in child frames
 
-Deferred; current `frame-parent` redirection remains in
-`disbuf-pivot-prefix.el`.
+Deferred; child-frame `frame-parent` redirection remains in
+`disbuf-pivot-prefix.el` (Milestone 5 drops top-level redirection
+and walks all `frame-parent` hops up to the top-level frame without
+`with-selected-window`).
 
 - Built-in prefix commands (`same-window-prefix`,
   `other-window-prefix`, `other-tab-prefix`, `other-frame-prefix`)
   operate on the selected frame without redirecting via `frame-parent`.
-- Future option: remove the `frame-parent` fallback in
-  `dp-prefix--find-last-active-window` and
-  `dp-prefix--with-displayable-window`, or keep it if child frames
-  remain strictly pop-up frames.
+- Future option: remove child-frame `frame-parent` redirection in
+  `disbuf-pivot-prefix.el`, or keep it if child frames remain strictly
+  pop-up frames.

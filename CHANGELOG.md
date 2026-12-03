@@ -151,6 +151,25 @@
 
 ### Internal Changes
 
+- Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
+  `docs/DESIGN_RULESET.md`, and `TODO.md` with settled Milestone 5
+  rules.  Add the Core term `frame candidate annotation`, refine
+  `caller intent info` and `frame prompt default`, keep standard
+  four-part header info and inactive `[M-c]` across all four package
+  prefix commands, and skip the package's `display-buffer-alist` entry
+  on `M-b` from a package prefix command's dispatch prompt.  Scope
+  `disbuf-pivot-other-window-prefix` strictly to the current window
+  label scope and `disbuf-pivot-other-tab-prefix` strictly to the
+  selected frame, ignore `frame-predicate` in
+  `disbuf-pivot-other-frame-prefix`, specify frame candidate annotations
+  and informational `(reuse)` in the state column of a tab candidate
+  annotation across every pivot tab prompt with updated preselection
+  rules, add non-prefix `reusable-frames` header phrasing and quoted
+  frame names, allow `disbuf-pivot-same-window-prefix` unprompted
+  display in `executing-kbd-macro` and `noninteractive` when the
+  selected window is displayable, restore the original frame, tab, and
+  window on `C-g` in tab and frame sub-steps, and drop top-level
+  redirection while walking all `frame-parent` hops for child frames.
 - Docs: update `docs/DESIGN_RULESET.md`,
   `docs/DOCUMENTATION_CONVENTION.md`, and `TODO.md` with pre-Milestone-4
   dispatch prompt menu refinements (rename face pair to
