@@ -111,12 +111,14 @@ entries below are this package's terms, grouped by concept.
 - **source label**, **source-labeled entries**, **window fact** — a
   source label is the short label used in the dispatch prompt menu when
   an action alist entry comes from an action other than the caller's
-  ACTION: `display-buffer-base-action` as `"base action"`,
-  `display-buffer-overriding-action` as `"overriding action"`,
-  `display-buffer-fallback-action` as `"fallback action"`, and the
-  extra action as `"extra action"` (use the full variable names outside
-  the dispatch prompt menu).  Source-labeled entries are those
-  non-caller entries shown in header info.  A window fact is a relevant
+  ACTION: `display-buffer-overriding-action` as `"overriding action"`,
+  another matching `display-buffer-alist` entry (during a package prefix
+  command) as `"display-buffer-alist"`, `display-buffer-base-action` as
+  `"base action"`, `display-buffer-fallback-action` as `"fallback
+  action"`, and the extra action as `"extra action"` (use the full
+  variable names outside the dispatch prompt menu).  Source-labeled
+  entries are those non-caller entries shown in header info.  A window
+  fact is a relevant
   fact about the current layout or buffer display shown in header info
   (such as whether the selected window can display, or which windows
   already display the buffer).
@@ -194,11 +196,10 @@ entries below are this package's terms, grouped by concept.
   (`disbuf-pivot-tab-bar-read-tab-name`); choosing an existing name
   selects that tab and a new name makes a new tab.  The tab prompt
   default is the preselected tab, if any.  The frame prompt reads a
-  frame name from live visible top-level frames filtered by
-  `frame-predicate`; an existing name selects the frame, a new name
-  makes a named frame, and an empty name makes a new frame with the
-  default name.  The frame prompt default is the preselected existing
-  frame, if any.
+  frame name from live visible top-level frames; an existing name
+  selects the frame, a new name makes a named frame, and an empty name
+  makes a new frame with the default name.  The frame prompt default is
+  the preselected existing frame, if any.
 - **plain tab reader**, **consult tab reader** — the plain tab reader
   is the built-in `completing-read` implementation used when
   `disbuf-pivot-tab-bar-read-function` is nil.  The consult tab reader
@@ -228,9 +229,12 @@ entries below are this package's terms, grouped by concept.
   package cannot prompt in contexts where interactive input is
   impossible (batch, active minibuffer, timer, process filter, keyboard
   macro, or recursive display); in those contexts the action returns
-  nil.  No prompt means the rule displays without asking (or returns nil
-  in a cannot-prompt context).  Use "no prompt" in tables and "do not
-  prompt" in prose.  An unprompted display is the package displaying a
+  nil (except `disbuf-pivot-same-window-prefix` when displaying without
+  prompting during `executing-kbd-macro` or `noninteractive`).  No
+  prompt means the rule displays without asking (or returns nil in a
+  cannot-prompt context, subject to the same exception).  Use "no
+  prompt" in tables and "do not prompt" in prose.  An unprompted display
+  is the package displaying a
   buffer in a window under a no prompt rule without asking the user
   (such as automatic reuse under `disbuf-pivot-reuse`, a displayable
   `display-buffer-same-window`, or a same-window conflict under

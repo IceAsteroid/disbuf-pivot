@@ -151,6 +151,17 @@
 
 ### Internal Changes
 
+- Docs: tighten Milestone 5 rules across
+  `docs/DOCUMENTATION_CONVENTION.md`, `docs/DESIGN_RULESET.md`, and
+  `TODO.md`.  Add the `"display-buffer-alist"` source label for entries
+  from another `display-buffer-alist` entry during a package prefix
+  command, sync the frame prompt, cannot prompt, and no prompt
+  definitions with Milestone 5 rules, quote `"Reuse in frame \"NAME\""`
+  in section 4, list `reusable-frames` effect phrases in section 9,
+  document the dedicated one-shot `display-buffer-overriding-action`
+  wrapper edge cases, clarify `C-g` and `M-b` restoration across tab
+  prompts, frame prompts, and redirected child frames, and align
+  wording with `docs/DOCUMENTATION_CONVENTION.md`.
 - Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
   `docs/DESIGN_RULESET.md`, and `TODO.md` with settled Milestone 5
   rules.  Add the Core term `frame candidate annotation`, refine

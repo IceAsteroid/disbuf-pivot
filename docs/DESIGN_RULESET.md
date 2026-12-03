@@ -299,7 +299,7 @@ always available.
 | Same-window conflict (`display-buffer-same-window` + `inhibit-same-window`) | Report conflict; `disbuf-pivot-same-window-conflict` chooses same window (`inhibit-same-window` bound to nil) or shows dispatch prompt | Selected window (choosing it binds `inhibit-same-window` to nil) | Caller: `"same window"` + source-labeled entry `"<source>: inhibit same window"` (or Caller: `"same window, inhibit same window"` if self-contradictory) |
 | No preference (default `disbuf-pivot-action-functions`) | 1. Reuse if visible (`disbuf-pivot-reuse` auto/ask); 2. Selected window if displayable; 3. Dispatch prompt | Preferred reusable window (when asking on reuse), else None | Caller: `"no preference"`; window fact: `"windows X display the buffer"` or `"selected window cannot display"` |
 | Other-window (empty caller's function list + `inhibit-same-window`, including `ACTION t` and `'other-window`) | Dispatch prompt (selected window remains eligible; choosing it binds `inhibit-same-window` to nil) | Preferred reusable window if visible, else `"Use caller intent"` / other-window fallback | Caller: `"other window"`; window fact: reusable windows if any |
-| Reuse (`display-buffer-reuse-window` / `display-buffer-reuse-mode-window`), match found | `disbuf-pivot-reuse`: `auto` reuses (`'reuse`); `ask` marks matching windows and shows dispatch prompt | Preferred reusable window (or `"Reuse in frame NAME"` if on another frame) | Caller: `"reuse"`; window fact: `"windows X display the buffer"` |
+| Reuse (`display-buffer-reuse-window` / `display-buffer-reuse-mode-window`), match found | `disbuf-pivot-reuse`: `auto` reuses (`'reuse`); `ask` marks matching windows and shows dispatch prompt | Preferred reusable window (or `"Reuse in frame \"NAME\""` if on another frame) | Caller: `"reuse"`; window fact: `"windows X display the buffer"` |
 | Reuse, no match, no fallback | Dispatch prompt | None | Caller: `"reuse"`; window fact: `"no window displays the buffer"` |
 | Reuse, no match, with fallback | Re-classify by next caller function (section 3) | Per effective fallback row (or `"Use caller intent"`) | Caller: full chain, e.g. `"reuse; else new frame"` |
 | New-window (`display-buffer-pop-up-window`) | Dispatch prompt (all displayable windows remain eligible) | `"Use caller intent"` | Caller: `"new window"` |
@@ -557,21 +557,26 @@ dispatch prompt menu header
      table order for window-setting entries, and including non-default
      `reusable-frames` phrasing — `"search all frames"`, `"search
      visible frames"`, `"search current terminal"`, or `"search frame
-     \"NAME\""` — when a non-prefix rule reads `reusable-frames`), and
-     each later function in the caller's fallback chain introduced by
-     `; else ` (named by its Effect phrase: `"child frame"`, `"side
-     window"`, `"atom window"`, `"no window"`, or symbol if uncovered).
-     Package prefix commands show the same four header info parts as
-     non-prefix prompts (summarizing the caller's ACTION in `Caller:`).
+     \"NAME\""` — when a rule under the package's `display-buffer-alist`
+     entry reads `reusable-frames`), and each later function in the
+     caller's fallback chain introduced by `; else ` (named by its
+     Effect phrase: `"child frame"`, `"side window"`, `"atom window"`,
+     `"no window"`, or symbol if uncovered).  Package prefix commands
+     show the same four header info parts as prompts from the package's
+     `display-buffer-alist` entry (summarizing the caller's ACTION in
+     `Caller:`).
   2. **Source-labeled entries (`source-entries`)**: any entry the
      current rule reads from an action other than the caller's ACTION
-     (including non-default `reusable-frames` when a non-prefix rule
-     reads it), labeled by its source label (`"base action"`,
-     `"overriding action"`, `"fallback action"`, or `"extra action"`).
-     The matching `display-buffer-alist` entry is the package's own
-     entry (nil alist), and `display-buffer--special-action`
-     (`window.el.gz:8693`) always has a nil alist, so neither supplies
-     alist entries.
+     (including non-default `reusable-frames` when a rule under the
+     package's `display-buffer-alist` entry reads it), labeled by its
+     source label (`"overriding action"`, `"display-buffer-alist"`,
+     `"base action"`, `"fallback action"`, or `"extra action"`).  When
+     the package's `display-buffer-alist` entry runs, its own entry has
+     a nil alist; when a package prefix command runs and another
+     `display-buffer-alist` entry matched the buffer, entries from that
+     entry use the `"display-buffer-alist"` source label.
+     `display-buffer--special-action` (`window.el.gz:8693`) always has a
+     nil alist and supplies no entries.
   3. **Placement path (`placement-path`)**: shown only when a prior
      frame prompt or tab prompt ran along the placement path; displays
      the chosen frame or tab target with quoted names (`Path: tab "T"`,
@@ -637,14 +642,14 @@ dispatch prompt menu header
 
 ```text
 Frame action / other-frame-prefix
-  → frame prompt (live visible top-level frames; frame-predicate applies only to non-prefix actions)
+  → frame prompt (live visible top-level frames; frame-predicate applies only to tab or frame actions)
     ├ existing frame → tab prompt (if tab-bar-mode active or >1 tab)
     │                  ├ existing tab → dispatch prompt (default: displayable reuse win else displayable selected else None)
     │                  └ new tab      → its selected window (type 'tab)
     └ new frame      → its selected window (type 'frame)
 
 Tab action / other-tab-prefix
-  → tab prompt (selected frame; non-prefix display-buffer-in-tab also adds reusable tabs from reusable-frames)
+  → tab prompt (selected frame; display-buffer-in-tab also adds reusable tabs from reusable-frames)
     ├ existing tab → dispatch prompt (default: displayable reuse win else displayable selected else None)
     └ new tab      → its selected window (type 'tab)
 ```
@@ -700,16 +705,18 @@ Select or create frame (caller: existing frame "F2"):
   - `display-buffer-in-tab` preselects the tab Emacs's function would
     choose (first reusable tab honoring `ignore-current-tab` when
     `reusable-frames` is non-nil, else existing `tab-name`; otherwise no
-    preselection); the tab prompt default is that tab, if any.  If
-    `tab-name` matches neither an offered active tab nor a `(closed)`
-    tab history candidate, add `tab-name` as the first candidate marked
-    `(new)` in the state column of its tab candidate annotation
+    existing-tab preselection); the tab prompt default is that tab, if
+    any.  When no active tab matched `tab-name`: if `tab-name` matches a
+    `(closed)` tab history candidate, place that candidate first; if it
+    matches neither an offered active tab nor a `(closed)` tab history
+    candidate, add `tab-name` as the first candidate marked `(new)` in
+    the state column of its tab candidate annotation
     (`disbuf-pivot-tab-bar-new-face`).  Note: in
     Emacs 31.1 (`tab-bar.el.gz:3060-3063`), when `display-buffer-in-tab`
     selects an existing tab by `tab-name` that does not yet show the
     buffer, it returns `nil`; regulating it with the dispatch prompt
     inside that tab avoids falling through to unregulated fallbacks.
-  - `display-buffer-in-new-tab` has no existing-tab preselect (if it
+  - `display-buffer-in-new-tab` has no existing-tab preselection (if it
     supplies a `tab-name` matching neither an active tab nor a tab
     history candidate, add it as the first candidate marked `(new)`; if
     it matches a `(closed)` tab history candidate, place that candidate
@@ -742,9 +749,12 @@ Select or create frame (caller: existing frame "F2"):
     `reusable-frames` that already displays the buffer is added as a
     candidate (ignoring `ignore-current-tab` when gathering candidates,
     while honoring `ignore-current-tab` when choosing the tab prompt
-    default; other tabs of those frames are not added).  Choosing a
-    reusable tab selects its frame and tab without a frame prompt, then
-    runs the dispatch prompt inside it.
+    default; other tabs of those frames are not added).  Choosing an
+    existing tab (including a reusable tab on another frame) selects its
+    frame and tab without a frame prompt, then runs the dispatch prompt
+    inside it; pressing `M-b` (the bypass key) or `C-g` (abort) in that
+    dispatch prompt restores the original frame, tab, and window before
+    returning nil or re-signaling `quit`.
   - Prompt strings use `"Select or create tab"` everywhere:
     - Outside the pivot, package prefix commands, and the frame prompt's
       tab step: `"Select or create tab: "` for the selected frame; other
@@ -763,12 +773,12 @@ Select or create frame (caller: existing frame "F2"):
     buffer.
   - **State column of a tab candidate annotation**: `[N]` (1-based tab
     index, `disbuf-pivot-tab-bar-index-face`), appending `(current)` on
-    the scoped frame's active tab and `(reuse)` on any offered tab at
+    the selected frame's active tab and `(reuse)` on any offered tab at
     the pivot that already displays the buffer (combined as `(current,
     reuse)` — shown as an informational marker across
     `display-buffer-in-tab`, `display-buffer-in-new-tab`,
     `disbuf-pivot-other-tab-prefix`, and the frame prompt's tab step
-    even when `reusable-frames` is nil, without altering non-prefix
+    even when `reusable-frames` is nil, without altering caller-intent
     preselection), `(closed)` for tab history candidates
     (`disbuf-pivot-tab-bar-closed-face`), and `(new)` for a caller's
     non-existing non-history `tab-name`
@@ -806,26 +816,27 @@ Select or create frame (caller: existing frame "F2"):
 
 - Offers live visible top-level frames only (child frames and
   minibuffer-only frames excluded), disambiguating repeated frame names
-  (`NAME<2>`).  Non-prefix frame actions (`display-buffer-use-some-frame`
-  and `display-buffer-pop-up-frame` / `pop-up-frames`) filter offered
-  frames by `frame-predicate`; `disbuf-pivot-other-frame-prefix` ignores
+  (`NAME<2>`).  `display-buffer-use-some-frame` and
+  `display-buffer-pop-up-frame` / `pop-up-frames` filter offered frames
+  by `frame-predicate`; `disbuf-pivot-other-frame-prefix` ignores
   `frame-predicate` and offers all live visible top-level frames.  Every
   frame prompt allows selecting an existing frame or making a new frame.
 - **Frame candidate annotations**: every offered frame prompt candidate
   shows `(current)` on the selected frame and `(reuse)` when that frame
   already displays the buffer in any window or tab (combined as
   `(current, reuse)`), styled with `disbuf-pivot-tab-bar-index-face`.
-- `display-buffer-use-some-frame` places the preselected existing frame
-  (matching `frame-predicate`, else the first visible top-level
-  non-selected frame with an LRU window) first in the candidate list
-  (`DEF` remains empty so empty `M-RET`, `M-j`, or default
-  `completing-read` `RET` still makes an unnamed new frame; the
-  preselected frame is exposed on `M-n`).  `display-buffer-pop-up-frame`
-  / `pop-up-frames` has no existing-frame preselect.
-  `disbuf-pivot-other-frame-prefix` preselects the first non-current
-  offered frame marked `(reuse)`, if any (otherwise no preselection; the
-  selected frame still carries `(current, reuse)` when it displays the
-  buffer and remains selectable).
+- Whenever a frame prompt has a frame prompt default, it places that
+  preselected existing frame first in the candidate list and exposes it
+  on `M-n`, while keeping `completing-read` `DEF` empty so empty
+  `M-RET`, `M-j`, or default `completing-read` `RET` still makes an
+  unnamed new frame.  `display-buffer-use-some-frame` preselects the
+  first frame matching `frame-predicate` (else the first visible
+  top-level non-selected frame with an LRU window);
+  `display-buffer-pop-up-frame` / `pop-up-frames` has no existing-frame
+  preselection; and `disbuf-pivot-other-frame-prefix` preselects the
+  first non-current offered frame marked `(reuse)`, if any (otherwise no
+  preselection; the selected frame still carries `(current, reuse)` when
+  it displays the buffer and remains selectable).
 - Prompt strings use `"Select or create frame"` everywhere:
   `"Select or create frame: "` for package prefix commands,
   `"Select or create frame (caller: existing frame[ \"F\"]): "` for
@@ -848,10 +859,11 @@ Select or create frame (caller: existing frame "F2"):
   target, else the target's displayable selected window, else
   `Default: (None)` with `Fact: selected window cannot display`; `Path:`
   shows the chosen frame/tab; `[M-c]` is inactive) — or uses the
-  selected window of a newly made tab (`type = 'tab'`).  Both `M-b` (the
-  bypass key) and `C-g` (abort) in the frame prompt's tab step or an
-  existing target's dispatch prompt restore the original frame, tab, and
-  window before returning nil or re-signaling `quit`.
+  selected window of a newly made tab (`type = 'tab'`).  Pressing `C-g`
+  (abort) in the frame prompt's tab step, or pressing `M-b` (the bypass
+  key) or `C-g` in an existing target's dispatch prompt, restores the
+  original frame, tab, and window before returning nil or re-signaling
+  `quit`.
 
 ## 7. Package prefix commands
 
@@ -862,14 +874,15 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
 
 | Prefix | Frame prompt | Tab prompt | Dispatch prompt | Dispatch prompt default |
 |---|---|---|---|---|
-| `same-window` | No | No | Only if selected window cannot display | None (selected window used without prompting when displayable) |
-| `other-window` | No | No | Yes (selected window ineligible, still splittable) | First eligible non-selected window displaying buffer in window label scope `(reuse)`, else None |
+| `same-window` | No | No | Only if selected window cannot display | None (no prompt when selected window is displayable) |
+| `other-window` | No | No | Yes (selected window ineligible, still splittable) | First eligible window displaying buffer in window label scope `(reuse)`, else None |
 | `other-tab` | No | Yes (selected frame scope; preselects first non-current `(reuse)` tab, else none) | Existing tab: yes; new tab: no (`'tab`) | First displayable window displaying buffer in tab, else tab's displayable selected window, else None |
 | `other-frame` | Yes (all live visible top-level frames, ignoring `frame-predicate`; preselects first non-current `(reuse)` frame, else none) | Existing frame when `tab-bar-mode` or >1 tab (chosen frame scope; preselects `(current, reuse)`, else other `(reuse)`, else `(current)`); new frame: no | Existing tab: yes; new tab/frame: no (`'tab`/`'frame`) | First displayable window displaying buffer in tab, else tab's displayable selected window, else None |
 
 - **Shared rules for all four package prefix commands**:
   - Dispatch prompt menu headers keep the same four header info parts as
-    non-prefix prompts (summarizing the caller's ACTION in `Caller:`).
+    prompts from the package's `display-buffer-alist` entry (summarizing
+    the caller's ACTION in `Caller:`).
   - `[M-c] Use caller intent` always remains visible with
     `disbuf-pivot-inactive-key`; pressing `M-c` reports the rationale in
     the echo area and keeps the dispatch prompt open.
@@ -891,8 +904,8 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
 - **`disbuf-pivot-other-window-prefix`**: no automatic split; scoped
   strictly to the current window label scope (ignoring cross-frame
   `reusable-frames`); marks the selected window ineligible while keeping
-  it splittable; `Default:` is the first eligible non-selected window
-  displaying the buffer `(reuse)`, else `Default: (None)`.
+  it splittable; `Default:` is the first eligible window displaying the
+  buffer in the window label scope `(reuse)`, else `Default: (None)`.
 - **`disbuf-pivot-other-tab-prefix` / `disbuf-pivot-other-frame-prefix`**:
   neither reads `disbuf-pivot-tab-prompt-scope`.
   `disbuf-pivot-other-tab-prefix` remains scoped to the selected frame
@@ -915,28 +928,31 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
   wrapper (preserving minibuffer-depth checks,
   `switch-to-buffer-obey-display-actions`, mouse-event handling,
   `prefix-command-echo-keystrokes-functions` with
-  `prefix-command-update` on arm and disarm, `C-u` / digit-argument
+  `prefix-command-update` on arm and disarm, `C-u` / `digit-argument`
   preservation via `(eq this-command command)` with a one-shot fallback
   when `this-command` is nil, clean disarm of an already-armed package
   prefix command before arming another, and remaining armed during
-  incidental displays from deeper minibuffers, timers, process
-  callbacks, or recursive display) that owns the single
+  incidental displays from deeper minibuffers, timers, process filters
+  and sentinels, or recursive display) that owns the single
   `window--display-buffer` call and guards nested displays during tab or
   frame creation.
-- **Child frames**: top-level frames never silently redirect to another
-  window.  When a package prefix command is invoked from a child frame,
-  it follows `frame-parent` up to the top-level frame (without
+- **Child frames**: top-level frames never redirect to another window.
+  When a package prefix command is invoked from a child frame, it
+  follows `frame-parent` up to the top-level frame (without
   `with-selected-window`, so chosen-window selection persists):
   `disbuf-pivot-same-window-prefix` uses that top-level frame's most
-  recently used displayable window (or opens the dispatch prompt on that
-  top-level frame if none is displayable);
+  recently used displayable window (including during
+  `executing-kbd-macro` and `noninteractive`, or opens the dispatch
+  prompt on that top-level frame if none is displayable);
   `disbuf-pivot-other-window-prefix` runs the dispatch prompt on that
   top-level frame with all displayable windows eligible; and
   `disbuf-pivot-other-tab-prefix` / `disbuf-pivot-other-frame-prefix`
-  run from that top-level frame (restoring the child frame on `M-b` or
-  `C-g`).  Keeping vs. removing child-frame redirection in the future
-  remains noted in `TODO.md`.  Child frames are never frame prompt
-  targets.
+  run from that top-level frame.  If any redirected package prefix
+  command ends in `M-b`, `C-g` (at an initial prompt or a later step),
+  or a cannot-prompt nil return, restore the original child frame before
+  returning nil or re-signaling `quit`.  Keeping vs. removing
+  child-frame redirection in the future remains noted in `TODO.md`.
+  Child frames are never frame prompt targets.
 
 ## 8. Options, defaults, and faces
 
@@ -1011,8 +1027,8 @@ window afterward):
 | `inhibit-same-window` | Shown in header info (caller intent info or source-labeled entries); triggers dispatch prompt (or conflict policy); selected window remains eligible and choosing it binds entry to nil for the display call |
 | `previous-window` | Dereference if bound symbol; highlight as preferred candidate when displayable |
 | `mode` | Honor in `display-buffer-reuse-mode-window` (default: `buffer`'s `major-mode`) |
-| `frame-predicate` | Filter non-prefix frame prompt candidates (ignored by `disbuf-pivot-other-frame-prefix`) |
-| `reusable-frames` | Scope reuse search and non-prefix `display-buffer-in-tab` reusable tab candidates (note tab nil difference; non-default values appear in caller intent info or source-labeled entries when read by a non-prefix rule; ignored by `disbuf-pivot-other-window-prefix` and `disbuf-pivot-other-tab-prefix`) |
+| `frame-predicate` | Filter frame prompt candidates for `display-buffer-use-some-frame` and `display-buffer-pop-up-frame` / `pop-up-frames` (ignored by `disbuf-pivot-other-frame-prefix`) |
+| `reusable-frames` | Scope reuse search and `display-buffer-in-tab` reusable tab candidates (note tab nil difference; ignored by all four package prefix commands; non-default values appear in caller intent info or source-labeled entries when read under the package's `display-buffer-alist` entry as `"search all frames"`, `"search visible frames"`, `"search current terminal"`, or `"search frame \"NAME\""`) |
 | `window-min-width`, `window-min-height` | Honor as constraints/soft preferences (`'full-width`/`'full-height` supported in LRU matching; integer height checked in `display-buffer-below-selected`) |
 | `some-window`, `lru-frames`, `lru-time` | Forward to `display-buffer-use-some-window` / `display-buffer-use-least-recent-window` when called; ignore when the user chooses a window manually |
 | `reuse-indirect` | Pass to `display-buffer-reuse-window` / `get-buffer-window-list` (preserving `'buffer` no-swap semantics) |
@@ -1087,13 +1103,16 @@ info and the window-settings group; toggleable via `M-1`..`M-6` and
 - **Abort vs. nil choice**:
   - `C-g` (`quit`): aborts the display; no later functions in Emacs's
     combined function list run.  When `C-g` occurs in the frame prompt's
-    tab step or in an existing tab or frame target's dispatch prompt,
-    restore the original frame, tab, and window before re-signaling
-    `quit`.
+    tab step, in an existing tab or frame target's dispatch prompt, or
+    in a package prefix command redirected from a child frame, restore
+    the original frame, tab, and window before re-signaling `quit`.
   - Nil choice (bypass key, `"Bypass pivot"`): returns nil without
     `C-g`; later functions in Emacs's combined function list run with
-    the original combined action alist.  Inside a package prefix
-    command's dispatch prompt, a nil choice also skips the package's
+    the original combined action alist.  When a nil choice occurs in an
+    existing tab or frame target's dispatch prompt or in a package
+    prefix command redirected from a child frame, restore the original
+    frame, tab, and window first.  Inside a package prefix command's
+    dispatch prompt, a nil choice also skips the package's
     `display-buffer-alist` entry for that single `display-buffer` call.
   - Nil returns are reserved strictly for cannot-prompt contexts,
     excluded buffers, `Respect` / uncovered functions, and nil choices.
@@ -1159,17 +1178,25 @@ Implementation tasks (ordered by dependency):
    `display-buffer-override-next-command` double-display path with a
    dedicated one-shot `display-buffer-overriding-action` wrapper; wire
    all four package prefix commands to the dispatch prompt, tab prompt,
-   and frame prompt with standard four-part header info, inactive
-   `[M-c]`, single-call `M-b` bypass skipping the package's
-   `display-buffer-alist` entry, `C-g` restoration in tab/frame
-   sub-steps, child-frame `frame-parent` redirection without top-level
-   redirection, non-prefix `reusable-frames` header phrasing and quoted
-   frame names, frame candidate annotations and `(reuse)` in the state
-   column of a tab candidate annotation across every pivot tab prompt
-   with section 6–7 preselection rules,
-   `disbuf-pivot-other-window-prefix-select` merged into
-   `disbuf-pivot-action-select`, and legacy bridge removal (sections 5,
-   6, 7, 10).
+   and frame prompt with the four header info parts (including the
+   `"display-buffer-alist"` source label when another
+   `display-buffer-alist` entry matched), inactive `[M-c]`, single-call
+   `M-b` bypass skipping the package's `display-buffer-alist` entry,
+   `disbuf-pivot-same-window-prefix` unprompted display in
+   `executing-kbd-macro` and `noninteractive` when displayable,
+   per-prefix scope rules (`disbuf-pivot-other-window-prefix` in the
+   window label scope, `disbuf-pivot-other-tab-prefix` in the selected
+   frame, `disbuf-pivot-other-frame-prefix` ignoring `frame-predicate`),
+   `C-g` and `M-b` restoration in the frame prompt's tab step, existing
+   targets' dispatch prompts, and redirected child frames, child-frame
+   `frame-parent` redirection without top-level redirection,
+   `reusable-frames` header phrasing under the package's
+   `display-buffer-alist` entry and quoted frame names, frame candidate
+   annotations and `(reuse)` in the state column of a tab candidate
+   annotation across every tab prompt at the pivot with section 6–7
+   preselection rules, `disbuf-pivot-other-window-prefix-select` merged
+   into `disbuf-pivot-action-select`, and legacy bridge removal
+   (sections 4, 5, 6, 7, 9, 10).
 6. **Tests & docs sync**: add Buttercup coverage for every row in
    sections 2, 4, 6, 7, 8, 9, and 10 (including all 19 action
    functions, reuse-first caller function lists like `C-x 5 b`, non-list
