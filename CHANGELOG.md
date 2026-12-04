@@ -196,6 +196,42 @@
 
 ### Internal Changes
 
+- Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
+  `docs/DESIGN_RULESET.md`, and `TODO.md` for settled Milestone 5b
+  rules.  Add the Core term `caller buffer info` alongside `caller
+  intent info`, update `header info` to include it, and update
+  `unprompted display` for `disbuf-pivot-same-window`.  Specify
+  `disbuf-pivot-same-window` (default `auto`) and widen
+  `disbuf-pivot-reuse` (default `auto`) to accept `auto`, `ask`,
+  `(auto . CONDITIONS)`, and `(ask . CONDITIONS)` using `buffer-match-p`
+  with the caller's ACTION as the third argument (governing explicit
+  `display-buffer-same-window` with `(same window)` dispatch prompt
+  default and the regulated `display-buffer-same-window` step in
+  `disbuf-pivot-action-functions` with `(selected window)` dispatch
+  prompt default, while `disbuf-pivot-same-window-prefix` remains
+  unprompted when the selected window is displayable and
+  `disbuf-pivot-same-window-conflict` continues to govern same-window
+  conflicts).  Add `caller-buffer`
+  (`Caller buffer: "<name>" [<major-mode>]`) as the first part of
+  `disbuf-pivot-header-info` above `Caller intent:` across all dispatch
+  prompts (renaming the caller intent header label from `Caller:` /
+  `Caller (<category>):` to `Caller intent:` /
+  `Caller intent (<category>):`), add
+  `disbuf-pivot-tab-frame-buffer-info` (default `t`; `t`, `nil`, or
+  subset of `(name mode)`) for caller buffer info inside
+  `(caller: ...)` with literal `[<major-mode>]` across tab prompts and
+  frame prompts at the pivot (leaving prompts outside the pivot
+  unchanged), and quote the frame name in the tab prompt scope suffix as
+  `(frame "NAME")`.  Document the `disbuf-pivot-action-functions`
+  customization rules (regulated `display-buffer-reuse-window` and
+  `display-buffer-same-window`, `disbuf-pivot-action-choose-window`,
+  direct `funcall` for other added action functions as unintercepted
+  display primitives, `M-b` exiting the entire list, and returning `nil`
+  when exhausted or `nil`).  Add unchecked Milestone 5b in `TODO.md` and
+  `docs/DESIGN_RULESET.md` section 11, update Milestone 6 for Milestone
+  5b coverage and a compact inline dispatch prompt visual glance plus
+  diagram links in `README.md`, and record a deferred entry in `TODO.md`
+  for a future command or mode to re-pivot an already displayed buffer.
 - Docs: tighten Milestone 5 rules across
   `docs/DOCUMENTATION_CONVENTION.md`, `docs/DESIGN_RULESET.md`, and
   `TODO.md`.  Add the `"display-buffer-alist"` source label for entries

@@ -87,24 +87,28 @@ entries below are this package's terms, grouped by concept.
   `display-buffer`, or after stepping past an inapplicable
   `display-buffer-no-window`).
 - **caller intent**, **effective intent**, **intent class**,
-  **effect**, **caller intent info** — the caller intent is what the
-  caller's ACTION alone asks for.  The effective intent is what the
-  package's `display-buffer-alist` entry determines a `display-buffer`
-  call asks for, derived from the caller intent (never action functions
-  from other actions) by stepping past inapplicable leading functions
-  (such as a reuse function with no match) and incorporating the
-  relevant combined action alist entries, `pop-up-frames`, and
-  `display-buffer-reuse-frames` (see `docs/DESIGN_RULESET.md`
-  section 3).
+  **effect**, **caller buffer info**, **caller intent info** — the
+  caller intent is what the caller's ACTION alone asks for.  The
+  effective intent is what the package's `display-buffer-alist` entry
+  determines a `display-buffer` call asks for, derived from the caller
+  intent (never action functions from other actions) by stepping past
+  inapplicable leading functions (such as a reuse function with no
+  match) and incorporating the relevant combined action alist entries,
+  `pop-up-frames`, and `display-buffer-reuse-frames` (see
+  `docs/DESIGN_RULESET.md` section 3).
   The intent class classifies the effective intent into fixed place, tab
   or frame, relative placement, strategy, no display, or no preference.
   An effect is a user-facing phrase for a consequence other than the
   primary placement (a window setting, constraint, display outcome, or
   fallback placement), not a raw Lisp symbol or alist cell.  The caller
-  intent info is the part of header info that summarizes the caller's
-  ACTION alone: its primary intent, the effects of its primary intent
-  and the caller's action alist entries, and the caller's fallback
-  chain.
+  buffer info identifies the buffer being displayed (its buffer name and
+  `major-mode` symbol); it appears in header info (controlled by
+  `disbuf-pivot-header-info`) and in tab prompts and frame prompts at
+  the pivot (controlled by `disbuf-pivot-tab-frame-buffer-info`).  The
+  caller intent info is the part of header info that summarizes the
+  caller's ACTION alone: its primary intent, the effects of its primary
+  intent and the caller's action alist entries, and the caller's
+  fallback chain.
 - **same-window conflict** — a `display-buffer` call whose effective
   action function is `display-buffer-same-window` while
   `inhibit-same-window` is non-nil in the combined action alist.
@@ -175,9 +179,9 @@ entries below are this package's terms, grouped by concept.
   above the groups and holds header info and the dispatch prompt
   default.  Header info is the optional informational part of the
   dispatch prompt menu header (controlled by `disbuf-pivot-header-info`),
-  composed of caller intent info, source-labeled entries, the chosen
-  placement path (when a prior frame prompt or tab prompt ran), and
-  window facts.  The three horizontal
+  composed of caller buffer info, caller intent info, source-labeled
+  entries, the chosen placement path (when a prior frame prompt or tab
+  prompt ran), and window facts.  The three horizontal
   dispatch prompt menu groups are the **Windows group**, the **dispatch
   action group** ("Dispatch actions"), and the **window-settings group**
   ("Window settings").
@@ -234,10 +238,11 @@ entries below are this package's terms, grouped by concept.
   prompt means the rule displays without asking (or returns nil in a
   cannot-prompt context, subject to the same exception).  Use "no
   prompt" in tables and "do not prompt" in prose.  An unprompted display
-  is the package displaying a
-  buffer in a window under a no prompt rule without asking the user
-  (such as automatic reuse under `disbuf-pivot-reuse`, a displayable
-  `display-buffer-same-window`, or a same-window conflict under
+  is the package displaying a buffer in a window under a no prompt rule
+  without asking the user (such as automatic reuse under
+  `disbuf-pivot-reuse`, automatic same-window display under
+  `disbuf-pivot-same-window`, `disbuf-pivot-same-window-prefix` when the
+  selected window is displayable, or a same-window conflict under
   `disbuf-pivot-same-window-conflict`).
 - **abort**, **nil choice**, **failure after the choice** — an abort
   (`C-g`, via `quit`) ends the display without running later functions

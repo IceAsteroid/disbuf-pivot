@@ -6,8 +6,8 @@ Normative specification: `docs/DESIGN_RULESET.md`.
 ## Implementation milestones
 
 Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5 implemented,
-milestone 6 remaining.  Order of work (see `docs/DESIGN_RULESET.md`
-section 11):
+milestones 5b and 6 remaining.  Order of work (see
+`docs/DESIGN_RULESET.md` section 11):
 
 1. [x] Core options/faces, per-buffer `displayable` / `eligible` /
    `splittable` predicates, cannot-prompt context guards, safe
@@ -103,11 +103,52 @@ section 11):
    `disbuf-pivot-action-select`, and remove the Milestone 2
    compatibility bridge (`disbuf-pivot-window-utility-split-p` and
    legacy helpers) and stale docstrings in `disbuf-pivot-prefix.el`.
-6. Buttercup test coverage for `docs/DESIGN_RULESET.md` sections 2–10;
-   drop `ace-window` (and `avy`) from `Package-Requires`, `Makefile`,
-   and CI; sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and the
-   remaining v0.1.0 transitional notes in
-   `docs/DOCUMENTATION_CONVENTION.md` and `docs/DESIGN_RULESET.md`.
+5b. [ ] Add `disbuf-pivot-same-window` (default `auto`) and widen
+   `disbuf-pivot-reuse` (default `auto`) to accept `auto`, `ask`,
+   `(auto . CONDITIONS)`, and `(ask . CONDITIONS)`, where `CONDITIONS`
+   is a list of `buffer-match-p` conditions evaluated with the caller's
+   ACTION as the third argument so `category` matches
+   (`disbuf-pivot-same-window` governs both explicit
+   `display-buffer-same-window` callers with `(same window)` dispatch
+   prompt default when prompting and the regulated
+   `display-buffer-same-window` step in `disbuf-pivot-action-functions`
+   with `(selected window)` dispatch prompt default when prompting;
+   `disbuf-pivot-same-window-prefix` remains unprompted when the
+   selected window is displayable, and
+   `disbuf-pivot-same-window-conflict` continues to govern same-window
+   conflicts).  Add `caller-buffer` as the
+   first part of `disbuf-pivot-header-info` (included under default `t`,
+   hidden under `nil`, selectable in the Customize `set`), rendering
+   `Caller buffer: "<name>" [<major-mode>]` above `Caller intent:`
+   across all dispatch prompts, and rename the caller intent header
+   label from `Caller:` / `Caller (<category>):` to `Caller intent:` /
+   `Caller intent (<category>):`.  Add
+   `disbuf-pivot-tab-frame-buffer-info` (default `t`; accepts `t`,
+   `nil`, or a subset list of `(name mode)`) to show caller
+   buffer info inside `(caller: ...)` with quoted buffer name and exact
+   `major-mode` symbol in literal square brackets (`"<name>"
+   [<major-mode>]`), separated from caller intent by `; ` and collapsing
+   cleanly when absent across caller tab prompts, caller frame prompts,
+   package prefix commands, and the frame prompt's tab step (leaving tab
+   prompts outside the pivot unchanged).  Quote the frame name in the
+   tab prompt scope suffix consistently as `(frame "NAME")`.  Verify the
+   `disbuf-pivot-action-functions` customization rules (only
+   `display-buffer-reuse-window` and `display-buffer-same-window` run
+   through regulated handlers, `disbuf-pivot-action-choose-window` opens
+   the dispatch prompt, other added action functions run directly via
+   `funcall` as unintercepted display primitives, `M-b` exits the entire
+   list to return `nil`, and an exhausted or `nil` list returns `nil` to
+   `display-buffer`).
+6. [ ] Buttercup test coverage for `docs/DESIGN_RULESET.md` sections
+   2–10 (including Milestone 5b options, caller buffer info in dispatch
+   prompts, tab prompts, and frame prompts, quoted `(frame "NAME")`
+   scope suffixes, and custom `disbuf-pivot-action-functions`); drop
+   `ace-window` (and `avy`) from `Package-Requires`, `Makefile`, and CI;
+   sync `README.md` (including one compact inline dispatch prompt visual
+   glance plus links to the diagrams in `docs/DESIGN_RULESET.md`),
+   `CONTRIBUTING.md`, `CHANGELOG.md`, and the remaining v0.1.0
+   transitional notes in `docs/DOCUMENTATION_CONVENTION.md` and
+   `docs/DESIGN_RULESET.md`.
 
 ## Deferred open decisions
 
@@ -134,3 +175,14 @@ and follows `frame-parent` up to the top-level frame without
 - Future option: remove child-frame `frame-parent` redirection in
   `disbuf-pivot-prefix.el`, or keep it if child frames remain strictly
   pop-up frames.
+
+### Re-pivoting an already displayed buffer
+
+Deferred; `disbuf-pivot` currently acts only at `display-buffer` calls
+and via package prefix commands.
+
+- Re-pivoting a buffer already displayed in a window currently requires
+  invoking another display command.
+- Future option: an interactive command or mode to re-pivot an already
+  displayed buffer by opening the dispatch prompt, tab prompt, or frame
+  prompt for that buffer.
