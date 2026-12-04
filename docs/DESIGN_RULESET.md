@@ -475,14 +475,14 @@ window label scope and never labeled).
     dedicated to `<buf>`, minibuffer, or excluded by
     `other-window-prefix`) in the echo area and keeps the prompt open.
   - The Windows group repeats each window label (with the same face) and
-    that window's buffer name, appending **window label annotations**:
-    `(current)` on the selected window (including when ineligible or
-    inhibited), `(reuse)` on any window in the window label scope
-    displaying the buffer directly or matching a non-nil
-    `reuse-indirect` entry (regardless of eligibility or
-    `inhibit-same-window`) as well as any window in the scope matched by
-    `display-buffer-reuse-mode-window`, and `(current, reuse)` when both
-    apply.  Window label annotations are informational (they do not
+    that window's buffer name, appending **window label annotations**
+    (styled with `disbuf-pivot-annotation`): `(current)` on the selected
+    window (including when ineligible or inhibited), `(reuse)` on any
+    window in the window label scope displaying the buffer directly or
+    matching a non-nil `reuse-indirect` entry (regardless of eligibility
+    or `inhibit-same-window`) as well as any window in the scope matched
+    by `display-buffer-reuse-mode-window`, and `(current, reuse)` when
+    both apply.  Window label annotations are informational (they do not
     alter eligibility, splittability, `inhibit-same-window`, or the
     dispatch prompt default) and appear in the Windows group only,
     leaving each window's `[KEY]` overlay clean.  Ineligibility reasons
@@ -786,7 +786,7 @@ Select or create frame (caller: "*Help*" [help-mode]; existing frame "F2"):
     matches neither an offered active tab nor a `(closed)` tab history
     candidate, add `tab-name` as the first candidate marked `(new)` in
     the state column of its tab candidate annotation
-    (`disbuf-pivot-tab-bar-new-face`).  Note: in
+    (`disbuf-pivot-tab-bar-new`).  Note: in
     Emacs 31.1 (`tab-bar.el.gz:3060-3063`), when `display-buffer-in-tab`
     selects an existing tab by `tab-name` that does not yet show the
     buffer, it returns `nil`; regulating it with the dispatch prompt
@@ -868,29 +868,29 @@ Select or create frame (caller: "*Help*" [help-mode]; existing frame "F2"):
 - **Annotations and previews**:
   - The package supplies tab candidate annotations (not Marginalia) with
     five tab annotation columns: state, frame, window count, group, and
-    buffer.
+    buffer (their faces are listed in section 8).
   - **State column of a tab candidate annotation**: `[N]` (1-based tab
-    index, `disbuf-pivot-tab-bar-index-face`), appending `(current)` on
-    the selected frame's active tab and `(reuse)` on any offered tab at
-    the pivot that already displays the buffer (combined as `(current,
-    reuse)` — shown as an informational marker across
+    index only, styled with `disbuf-pivot-tab-bar-index`), optionally
+    followed by `(current)` on the selected frame's active tab,
+    `(reuse)` on any offered tab at the pivot that already displays the
+    buffer, or `(current, reuse)` when both apply (all three styled with
+    `disbuf-pivot-annotation`; `(reuse)` is informational across
     `display-buffer-in-tab`, `display-buffer-in-new-tab`,
     `disbuf-pivot-other-tab-prefix`, and the frame prompt's tab step
     even when `reusable-frames` is nil, without altering caller-intent
-    preselection), `(closed)` for tab history candidates
-    (`disbuf-pivot-tab-bar-closed-face`), and `(new)` for a caller's
-    non-existing non-history `tab-name`
-    (`disbuf-pivot-tab-bar-new-face`).
+    preselection); `(closed)` for tab history candidates
+    (`disbuf-pivot-tab-bar-closed`); and `(new)` for a caller's
+    non-existing non-history `tab-name` (`disbuf-pivot-tab-bar-new`).
   - **Column visibility (`disbuf-pivot-tab-bar-show-extra-states`)**:
     accepts `nil` (default: `state` only), `t` (`state`, `windows`,
     `group`, `buffers`), or a Customize `set` of any subset of `(state
     frame windows group buffers)` (docstring recommends keeping `state`
     included).  Regardless of this option, the **frame column** of a tab
     candidate annotation (`frame:NAME`, disambiguated `NAME<2>`,
-    `disbuf-pivot-tab-bar-frame-face`) appears automatically whenever
+    `disbuf-pivot-tab-bar-frame`) appears automatically whenever
     offered active tabs span multiple frames, and the **buffer column**
-    appears automatically on other-frame candidates even when `buffers`
-    is omitted.
+    (`disbuf-pivot-tab-bar-buffer`) appears automatically on other-frame
+    candidates even when `buffers` is omitted.
   - A history name matching no offered tab in the prompt is a tab
     history candidate marked `(closed)` relative to the prompt's scope.
   - With the consult tab reader, candidates in the selected frame
@@ -922,7 +922,7 @@ Select or create frame (caller: "*Help*" [help-mode]; existing frame "F2"):
 - **Frame candidate annotations**: every offered frame prompt candidate
   shows `(current)` on the selected frame and `(reuse)` when that frame
   already displays the buffer in any window or tab (combined as
-  `(current, reuse)`), styled with `disbuf-pivot-tab-bar-index-face`.
+  `(current, reuse)`), styled with `disbuf-pivot-annotation`.
 - Whenever a frame prompt has a frame prompt default, it places that
   preselected existing frame first in the candidate list and exposes it
   on `M-n`, while keeping `completing-read` `DEF` empty so empty
@@ -978,15 +978,16 @@ Select or create frame (caller: "*Help*" [help-mode]; existing frame "F2"):
 ### Target annotations across prompts
 
 Across the placement path (frame, tab, then window), all three prompts
-share `(current)`, `(reuse)`, and `(current, reuse)` (when both apply)
-to identify the active target and any target that already matches the
-buffer without hiding candidates, altering eligibility or splittability,
-or overriding preselection or the dispatch prompt default.
+share `(current)`, `(reuse)`, and `(current, reuse)` (when both apply),
+styled with `disbuf-pivot-annotation`, to identify the active target and
+any target that already matches the buffer without hiding candidates,
+altering eligibility or splittability, or overriding preselection or the
+dispatch prompt default.
 
 | Prompt | Annotation | Location | `(current)` trigger | `(reuse)` trigger | Prompt-only values |
 |---|---|---|---|---|---|
 | Frame prompt | **frame candidate annotation** | Appended to each offered frame prompt candidate | Selected frame | Frame displays the buffer in any window or tab | None |
-| Tab prompt | **state column of a tab candidate annotation** | State column of each tab candidate (after `[N]` on active tabs) | Selected frame's active tab | Offered tab at the pivot displays the buffer (omitted outside the pivot) | `(closed)`, `(new)` |
+| Tab prompt | **state column of a tab candidate annotation** | State column of each tab candidate (after `[N]` in `disbuf-pivot-tab-bar-index` on active tabs) | Selected frame's active tab | Offered tab at the pivot displays the buffer (omitted outside the pivot) | `(closed)` (`disbuf-pivot-tab-bar-closed`), `(new)` (`disbuf-pivot-tab-bar-new`) |
 | Dispatch prompt | **window label annotation** | Windows group only, after each window label and buffer name (overlays show `[KEY]` only) | Selected window in the window label scope | Window in the window label scope displays the buffer directly, matches a non-nil `reuse-indirect` entry, or is matched by `display-buffer-reuse-mode-window` | None |
 
 - **Why `(closed)` and `(new)` are tab-only**: only the tab prompt
@@ -1110,6 +1111,8 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
 
 ## 8. Options, defaults, and faces
 
+### Options
+
 | Symbol | Default | Values / Role |
 |---|---|---|
 | `disbuf-pivot-reuse` | `auto` | `auto`, `ask`, `(auto . CONDITIONS)`, or `(ask . CONDITIONS)` (see shared four-value rule below).  Applies when a matching reusable window is found by explicit `display-buffer-reuse-window` / `display-buffer-reuse-mode-window` callers, the regulated `display-buffer-reuse-window` step in `disbuf-pivot-action-functions`, or the `display-buffer-in-previous-window` fallback; when asking, the dispatch prompt default is the preferred reusable window `(reuse)` (or `"Reuse in frame \"NAME\""` on another frame).  Does not apply to package prefix commands |
@@ -1126,10 +1129,6 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
 | `disbuf-pivot-split-actions` | `b` / `r` / `f` alist | Alist of split dispatch actions (defaults: `?b` Split below, `?r` Split right, `?f` Split fair) |
 | `disbuf-pivot-menu-min-column-width` | `20` | Minimum column width for dispatch prompt menu groups; drives 3/2/1-column layout, logical wrapping, and small-frame echo-area fallback |
 | `disbuf-pivot-menu-min-height` | `5` | Minimum height for the dispatch prompt menu side window; taller menus scroll via other-window scroll commands, shorter space falls back to echo area |
-| `disbuf-pivot-active-key` | face | Face for active dispatch prompt keys (eligible window labels, splittable windows during split-target selection, executable dispatch actions, and window-setting toggles) |
-| `disbuf-pivot-inactive-key` | face | Face for inactive dispatch prompt keys (ineligible window labels, unsplittable windows during split-target selection, and unexecutable `"Use caller intent"`) |
-| `disbuf-pivot-tab-bar-frame-face` | face | Face for the frame column of a tab candidate annotation (`:inherit font-lock-builtin-face`) |
-| `disbuf-pivot-tab-bar-new-face` | face | Face for `(new)` in the state column of a tab candidate annotation (`:inherit font-lock-keyword-face`) |
 
 `disbuf-pivot-reuse` and `disbuf-pivot-same-window` share the same four
 values: `auto` (display without prompting), `ask` (show the dispatch
@@ -1146,6 +1145,38 @@ third argument so `(category . SYMBOL)` matches (`subr.el.gz:8016`).
 `disbuf-pivot-other-window-prefix-select` (merged into
 `disbuf-pivot-action-select`) are removed when the redesign is
 implemented.
+
+### Faces
+
+Package faces follow three rules:
+
+- **Package faces vs. built-in faces**: package `defface` definitions
+  style dispatch prompt keys, frame candidate annotations, tab candidate
+  annotations, and window label annotations; the remaining text in the
+  dispatch prompt menu (the titles of the three dispatch prompt menu
+  groups, the split-target prompt, `Default:`, subgroup titles in the
+  dispatch action group, `(None)`, and header info) uses built-in Emacs
+  faces (`bold`, `italic`, `shadow`, and the default face).
+- **One face per shared role**: a role shared across prompts uses one
+  face instead of reusing a `disbuf-pivot-tab-bar-*` face.
+  `disbuf-pivot-annotation` is defined in
+  `disbuf-pivot-window-utility.el` (`:group 'disbuf-pivot`), and
+  `disbuf-pivot-tab-bar.el` requires `dp-window-utility` to use it.
+- **No `-face` suffix**: all 10 package face names omit the `-face`
+  suffix.
+
+| Face | Default | Group / File | Role |
+|---|---|---|---|
+| `disbuf-pivot-active-key` | `:inherit (bold font-lock-keyword-face)` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active dispatch prompt keys (eligible window labels, splittable windows during split-target selection, executable dispatch actions, the bypass key, window-setting toggles, and the window-settings group toggle) |
+| `disbuf-pivot-inactive-key` | `:inherit shadow` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive dispatch prompt keys (ineligible window labels, unsplittable windows during split-target selection, and unexecutable `"Use caller intent"`) |
+| `disbuf-pivot-annotation` | `:inherit font-lock-type-face` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Shared `(current)`, `(reuse)`, and `(current, reuse)` across frame candidate annotations, the state column of a tab candidate annotation, and window label annotations |
+| `disbuf-pivot-tab-bar-index` | `:inherit font-lock-type-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | `[N]` (1-based tab index only) in the state column of a tab candidate annotation |
+| `disbuf-pivot-tab-bar-closed` | `:inherit shadow` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | `(closed)` in the state column of a tab candidate annotation |
+| `disbuf-pivot-tab-bar-frame` | `:inherit font-lock-builtin-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | Frame column of a tab candidate annotation |
+| `disbuf-pivot-tab-bar-new` | `:inherit font-lock-keyword-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | `(new)` in the state column of a tab candidate annotation |
+| `disbuf-pivot-tab-bar-buffer` | `:inherit font-lock-doc-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | Buffer column of a tab candidate annotation |
+| `disbuf-pivot-tab-bar-window` | `:inherit font-lock-constant-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | Window count column of a tab candidate annotation |
+| `disbuf-pivot-tab-bar-group` | `:inherit font-lock-comment-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | Group column of a tab candidate annotation |
 
 ## 9. Action function and action alist reference
 
@@ -1406,9 +1437,9 @@ Implementation tasks (ordered by dependency):
     added action functions as unintercepted display primitives, `M-b`
     exiting the entire list to return `nil`, and returning `nil` when
     exhausted or `nil`) (sections 3, 4, 5, 6, 7, 8, 9, 10).
-5c. **Window label annotations**: append informational window label
-    annotations (`(current)`, `(reuse)`, or `(current, reuse)`) in the
-    Windows group of the dispatch prompt menu only (leaving each
+5c. **Window label annotations & faces**: append informational window
+    label annotations (`(current)`, `(reuse)`, or `(current, reuse)`) in
+    the Windows group of the dispatch prompt menu only (leaving each
     window's `[KEY]` overlay clean and omitting `(side)`, `(dedicated)`,
     `(excluded)`, and `(previous)` from the Windows group), marking the
     selected window with `(current)` (including when ineligible or
@@ -1416,8 +1447,24 @@ Implementation tasks (ordered by dependency):
     buffer directly or matching a non-nil `reuse-indirect` entry
     (regardless of eligibility or `inhibit-same-window`) as well as any
     window in the scope matched by `display-buffer-reuse-mode-window`
-    with `(reuse)`, together with Buttercup test coverage across
-    dispatch prompts (sections 5, 6).
+    with `(reuse)`; add the shared face `disbuf-pivot-annotation`
+    (`:inherit font-lock-type-face`, `:group 'disbuf-pivot`) in
+    `disbuf-pivot-window-utility.el`, have `disbuf-pivot-tab-bar.el`
+    require `dp-window-utility`, and style `(current)`, `(reuse)`, and
+    `(current, reuse)` with `disbuf-pivot-annotation` across frame
+    candidate annotations, the state column of a tab candidate
+    annotation, and window label annotations; drop the `-face` suffix
+    from all seven `disbuf-pivot-tab-bar-*` faces cleanly before
+    `v0.2.0` (`disbuf-pivot-tab-bar-index`,
+    `disbuf-pivot-tab-bar-closed`, `disbuf-pivot-tab-bar-frame`,
+    `disbuf-pivot-tab-bar-new`, `disbuf-pivot-tab-bar-buffer`,
+    `disbuf-pivot-tab-bar-window`, and `disbuf-pivot-tab-bar-group`),
+    with `disbuf-pivot-tab-bar-index` styling `[N]` only in the state
+    column of a tab candidate annotation (dropping `"state markers"`
+    from its docstring); sync `CONTRIBUTING.md`'s internal dependency
+    directions and `README.md`'s face names; and add Buttercup test
+    coverage across dispatch prompts, tab prompts, and frame prompts
+    (sections 5, 6, 8).
 6. **Tests & docs sync**: add Buttercup coverage for every row and rule
    in sections 2–10 (including all 19 action
    functions, reuse-first caller function lists like `C-x 5 b`, non-list
@@ -1429,7 +1476,7 @@ Implementation tasks (ordered by dependency):
    `caller-buffer` header info, `disbuf-pivot-tab-frame-buffer-info`,
    quoted `(frame "NAME")` scope suffixes, custom
    `disbuf-pivot-action-functions`, Milestone 5c window label
-   annotations, cannot-prompt contexts, `C-g` abort
+   annotations and faces, cannot-prompt contexts, `C-g` abort
    vs. nil choice, and failure after choice); drop `ace-window` (and
    `avy`) from `Package-Requires` / `Makefile` / CI; update `README.md`
    (including one compact inline dispatch prompt visual glance plus

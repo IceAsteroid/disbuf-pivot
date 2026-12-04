@@ -228,6 +228,35 @@
 
 ### Internal Changes
 
+- Docs: update `docs/DESIGN_RULESET.md` and `TODO.md` for settled
+  Milestone 5c faces and renames.  Record the face rules in
+  `docs/DESIGN_RULESET.md` section 8 (`defface` definitions for dispatch
+  prompt keys, frame candidate annotations, tab candidate annotations,
+  and window label annotations while the remaining text in the dispatch
+  prompt menu uses built-in Emacs faces `bold`, `italic`, `shadow`, and
+  the default face; one shared face across prompts instead of reusing a
+  `disbuf-pivot-tab-bar-*` face; and omitting the `-face` suffix across
+  all 10 faces) and list all 10 faces under `### Faces`:
+  `disbuf-pivot-active-key`, `disbuf-pivot-inactive-key`, the shared
+  `disbuf-pivot-annotation` (`:inherit font-lock-type-face`,
+  `:group 'disbuf-pivot`, defined in `disbuf-pivot-window-utility.el`,
+  with `disbuf-pivot-tab-bar.el` requiring `dp-window-utility`), and the
+  seven `disbuf-pivot-tab-bar-*` faces dropping the `-face` suffix
+  before `v0.2.0` (`disbuf-pivot-tab-bar-index`,
+  `disbuf-pivot-tab-bar-closed`, `disbuf-pivot-tab-bar-frame`,
+  `disbuf-pivot-tab-bar-new`, `disbuf-pivot-tab-bar-buffer`,
+  `disbuf-pivot-tab-bar-window`, and `disbuf-pivot-tab-bar-group`).
+  Update `docs/DESIGN_RULESET.md` sections 5 and 6 (including `Target
+  annotations across prompts`) so `disbuf-pivot-annotation` styles
+  `(current)`, `(reuse)`, and `(current, reuse)` across frame candidate
+  annotations, the state column of a tab candidate annotation, and
+  window label annotations, while `disbuf-pivot-tab-bar-index` styles
+  `[N]` only in the state column of a tab candidate annotation (and
+  drops `"state markers"` from its docstring when implemented).  Include
+  `disbuf-pivot-annotation`, the seven face renames, and
+  `CONTRIBUTING.md` / `README.md` sync in unchecked Milestone 5c in
+  `TODO.md` and `docs/DESIGN_RULESET.md` section 11, and include
+  Milestone 5c faces in Milestone 6 coverage.
 - Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
   `docs/DESIGN_RULESET.md`, and `TODO.md` for settled Milestone 5c
   window label annotations.  Add the Core term `window label annotation`

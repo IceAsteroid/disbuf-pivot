@@ -143,21 +143,37 @@ implemented, Milestones 5c and 6 remaining.  Order of work (see
    `funcall` as unintercepted display primitives, `M-b` exits the entire
    list to return `nil`, and an exhausted or `nil` list returns `nil` to
    `display-buffer`).
-5c. [ ] Window label annotations: append informational `(current)`
-   (selected window, including when ineligible or inhibited), `(reuse)`
-   (any window in the window label scope displaying the buffer directly
-   or matching a non-nil `reuse-indirect` entry, regardless of
-   eligibility or `inhibit-same-window`, as well as any window in the
-   scope matched by `display-buffer-reuse-mode-window`), or `(current,
-   reuse)` in the Windows group of the dispatch prompt menu only
-   (leaving each window's `[KEY]` overlay clean and omitting `(side)`,
-   `(dedicated)`, `(excluded)`, and `(previous)` from the Windows
-   group), plus Buttercup test coverage across dispatch prompts.
+5c. [ ] Window label annotations and faces: append informational
+   `(current)` (selected window, including when ineligible or
+   inhibited), `(reuse)` (any window in the window label scope
+   displaying the buffer directly or matching a non-nil `reuse-indirect`
+   entry, regardless of eligibility or `inhibit-same-window`, as well as
+   any window in the scope matched by `display-buffer-reuse-mode-window`),
+   or `(current, reuse)` in the Windows group of the dispatch prompt
+   menu only (leaving each window's `[KEY]` overlay clean and omitting
+   `(side)`, `(dedicated)`, `(excluded)`, and `(previous)` from the
+   Windows group).  Add the shared face `disbuf-pivot-annotation`
+   (`:inherit font-lock-type-face`, `:group 'disbuf-pivot`) in
+   `disbuf-pivot-window-utility.el`, have `disbuf-pivot-tab-bar.el`
+   require `dp-window-utility`, and use `disbuf-pivot-annotation` for
+   `(current)`, `(reuse)`, and `(current, reuse)` across frame candidate
+   annotations, the state column of a tab candidate annotation, and
+   window label annotations.  Drop the `-face` suffix from all seven
+   `disbuf-pivot-tab-bar-*` faces cleanly before `v0.2.0`
+   (`disbuf-pivot-tab-bar-index`, `disbuf-pivot-tab-bar-closed`,
+   `disbuf-pivot-tab-bar-frame`, `disbuf-pivot-tab-bar-new`,
+   `disbuf-pivot-tab-bar-buffer`, `disbuf-pivot-tab-bar-window`, and
+   `disbuf-pivot-tab-bar-group`), with `disbuf-pivot-tab-bar-index`
+   styling `[N]` only in the state column of a tab candidate annotation
+   and dropping `"state markers"` from its docstring.  Sync
+   `CONTRIBUTING.md`'s internal dependency directions and `README.md`'s
+   face names, and add Buttercup test coverage across dispatch prompts,
+   tab prompts, and frame prompts.
 6. [ ] Buttercup test coverage for `docs/DESIGN_RULESET.md` sections
    2–10 (including Milestone 5b options, caller buffer info in dispatch
    prompts, tab prompts, and frame prompts, quoted `(frame "NAME")`
    scope suffixes, custom `disbuf-pivot-action-functions`, and
-   Milestone 5c window label annotations); drop
+   Milestone 5c window label annotations and faces); drop
    `ace-window` (and `avy`) from `Package-Requires`, `Makefile`, and CI;
    sync `README.md` (including one compact inline dispatch prompt visual
    glance plus links to the diagrams in `docs/DESIGN_RULESET.md`),
