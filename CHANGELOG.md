@@ -228,6 +228,32 @@
 
 ### Internal Changes
 
+- Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
+  `docs/DESIGN_RULESET.md`, and `TODO.md` for settled Milestone 5c
+  window label annotations.  Add the Core term `window label annotation`
+  (defined as `(current)`, `(reuse)`, or `(current, reuse)` appended to
+  a window label in the Windows group of the dispatch prompt menu, not
+  drawn on the window's overlay).  Update `docs/DESIGN_RULESET.md`
+  section 5 (visual layout mockup and window label rules) to specify
+  informational window label annotations in the Windows group only:
+  `(current)` on the selected window (including when ineligible or
+  inhibited), `(reuse)` on any window in the window label scope
+  displaying the buffer directly or matching a non-nil `reuse-indirect`
+  entry (regardless of eligibility or `inhibit-same-window`) as well as
+  any window in the scope matched by `display-buffer-reuse-mode-window`,
+  and `(current, reuse)` when both apply.  Leave each window's `[KEY]`
+  overlay clean and keep ineligibility reasons and `(previous)` out of
+  the Windows group (relying on `disbuf-pivot-active-key`,
+  `disbuf-pivot-inactive-key`, echo-area feedback on press, `Default:`,
+  and header info).  Add `Target annotations across prompts` at the end
+  of section 6 comparing frame candidate annotations, the state column
+  of a tab candidate annotation, and window label annotations (triggers
+  for `(current)` and `(reuse)`, why `(closed)` and `(new)` are
+  tab-only, and why window ineligibility reasons remain in those faces
+  and echo-area feedback).  Add unchecked Milestone 5c for window label
+  annotations (implementation and Buttercup tests) in `TODO.md` and
+  `docs/DESIGN_RULESET.md` section 11, and include Milestone 5c in
+  Milestone 6 coverage.
 - Test: add Milestone 5b Buttercup coverage in `test/core-test.el`,
   `test/dispatch-prompt-test.el`, `test/intent-rules-test.el`,
   `test/prefix-test.el`, and `test/tab-frame-test.el` for widened

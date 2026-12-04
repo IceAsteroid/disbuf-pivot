@@ -368,29 +368,28 @@ as overlays on every window in the window label scope, and the
 window label scope and never labeled).
 
 ```text
-+---------------------------+---------------------------+
-| [1] main.el               | [2] notes.org             |
-| (active key face)         | (active key face)         |
-|                           |                           |
-+---------------------------+---------------------------+
-| [3] *compilation* (side)                              |  <- inactive key face
-+=======================================================+
-| Caller buffer: "*grep*" [grep-mode]                   |  <- caller buffer info
-| Caller intent: direction right, preserve size, a      |  <- caller intent info
-|                20-line window                         |
-| base action: dedicated                                |  <- source-labeled entries (when present)
-| Default: [M-c] Use caller intent (direction right)    |  <- dispatch prompt default (always shown)
-|-------------------------------------------------------|
-| Windows     | Dispatch actions      | Window settings |
-| [1] main.el | Split                 | [M-0] All (on)  |
-| [2] notes   |   [b] Split below     | [M-1] dedicated (on, new windows only; base)
-| [3] *comp*  |   [r] Split right     | [M-3] preserve-size (on, new windows only)
-|             |   [f] Split fair      | [M-4] window-height (on, new windows only)
-|             | Caller intent         |                 |
-|             |   [M-c] Use caller    |                 |
-|             | Other                 |                 |
-|             |   [M-b] Bypass pivot  |                 |
-+=======================================================+
++---------------------------------------+---------------------------------------+
+| [1] main.el                           | [2] *grep*                            |
+| (selected; active key face)           | (active key face)                     |
+|                                       |                                       |
++---------------------------------------+---------------------------------------+
+| [3] *compilation*                                                             |  <- side window, inactive key face
++===============================================================================+
+| Caller buffer: "*grep*" [grep-mode]                                           |  <- caller buffer info
+| Caller intent: direction right, preserve size, a 20-line window               |  <- caller intent info
+| base action: dedicated                                                        |  <- source-labeled entries (when present)
+| Default: [M-c] Use caller intent (direction right)                            |  <- dispatch prompt default (always shown)
+|-------------------------------------------------------------------------------|
+| Windows               | Dispatch actions          | Window settings           |
+| [1] main.el (current) | Split                     | [M-0] All (on)            |
+| [2] *grep* (reuse)    |   [b] Split below         | [M-1] dedicated (on,      |
+| [3] *compilation*     |   [r] Split right         |       new windows only;   |
+|                       |   [f] Split fair          |       base action)        |
+|                       | Caller intent             | [M-3] preserve-size (on,  |
+|                       |   [M-c] Use caller intent |       new windows only)   |
+|                       | Other                     | [M-4] window-height (on,  |
+|                       |   [M-b] Bypass pivot      |       new windows only)   |
++===============================================================================+
   ^ dispatch prompt menu window (created directly via
     display-buffer-in-side-window; never labeled)
 ```
@@ -475,8 +474,23 @@ window label scope and never labeled).
     pressing it reports why the window is ineligible (side window,
     dedicated to `<buf>`, minibuffer, or excluded by
     `other-window-prefix`) in the echo area and keeps the prompt open.
-  - The Windows group repeats keys and faces compactly without
-    repeating the ineligibility reason.
+  - The Windows group repeats each window label (with the same face) and
+    that window's buffer name, appending **window label annotations**:
+    `(current)` on the selected window (including when ineligible or
+    inhibited), `(reuse)` on any window in the window label scope
+    displaying the buffer directly or matching a non-nil
+    `reuse-indirect` entry (regardless of eligibility or
+    `inhibit-same-window`) as well as any window in the scope matched by
+    `display-buffer-reuse-mode-window`, and `(current, reuse)` when both
+    apply.  Window label annotations are informational (they do not
+    alter eligibility, splittability, `inhibit-same-window`, or the
+    dispatch prompt default) and appear in the Windows group only,
+    leaving each window's `[KEY]` overlay clean.  Ineligibility reasons
+    and other roles remain out of the Windows group (no `(side)`,
+    `(dedicated)`, `(excluded)`, or `(previous)`): eligibility relies on
+    `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key` plus
+    echo-area feedback on press, and a preferred `previous-window`
+    appears in `Default:` and header info.
 
 ### Dispatch action list and split target selection
 
@@ -961,6 +975,46 @@ Select or create frame (caller: "*Help*" [help-mode]; existing frame "F2"):
   original frame, tab, and window before returning nil or re-signaling
   `quit`.
 
+### Target annotations across prompts
+
+Across the placement path (frame, tab, then window), all three prompts
+share `(current)`, `(reuse)`, and `(current, reuse)` (when both apply)
+to identify the active target and any target that already matches the
+buffer without hiding candidates, altering eligibility or splittability,
+or overriding preselection or the dispatch prompt default.
+
+| Prompt | Annotation | Location | `(current)` trigger | `(reuse)` trigger | Prompt-only values |
+|---|---|---|---|---|---|
+| Frame prompt | **frame candidate annotation** | Appended to each offered frame prompt candidate | Selected frame | Frame displays the buffer in any window or tab | None |
+| Tab prompt | **state column of a tab candidate annotation** | State column of each tab candidate (after `[N]` on active tabs) | Selected frame's active tab | Offered tab at the pivot displays the buffer (omitted outside the pivot) | `(closed)`, `(new)` |
+| Dispatch prompt | **window label annotation** | Windows group only, after each window label and buffer name (overlays show `[KEY]` only) | Selected window in the window label scope | Window in the window label scope displays the buffer directly, matches a non-nil `reuse-indirect` entry, or is matched by `display-buffer-reuse-mode-window` | None |
+
+- **Why `(closed)` and `(new)` are tab-only**: only the tab prompt
+  offers tab history candidates (`(closed)`, relative to the tab prompt
+  scope) or adds a caller's non-existing, non-history `tab-name` as a
+  candidate (`(new)`).  The frame prompt offers live visible top-level
+  frames only (no frame history; a new or empty name makes a new frame,
+  and any `name` in `pop-up-frame-parameters` appears in the prompt
+  string rather than as a candidate), and the dispatch prompt labels
+  live windows in the window label scope only (new windows are made by
+  split actions).
+- **Why window ineligibility reasons remain outside window label
+  annotations**: the frame prompt omits non-visible frames, child
+  frames, minibuffer-only frames, and (for tab or frame actions) frames
+  rejected by `frame-predicate` from its candidate list (and the tab
+  prompt omits child frames and minibuffer-only frames), whereas the
+  dispatch prompt labels every window in the window label scope
+  (including side windows, windows dedicated to another buffer — which
+  remain splittable — and the selected window excluded by
+  `disbuf-pivot-other-window-prefix`).  `disbuf-pivot-active-key` and
+  `disbuf-pivot-inactive-key` already show eligibility (or splittability
+  during split-target selection) on both the overlays and the Windows
+  group, and pressing an ineligible window label reports the exact
+  reason in the echo area while keeping the dispatch prompt open
+  (section 2).  Omitting `(side)`, `(dedicated)`, `(excluded)`, and
+  `(previous)` keeps the Windows group compact and avoids duplicating
+  those faces, echo-area feedback, `Default:`, and header info.
+
 ## 7. Package prefix commands
 
 `disbuf-pivot-prefix-mode` remaps the four built-in prefix commands via
@@ -1352,6 +1406,18 @@ Implementation tasks (ordered by dependency):
     added action functions as unintercepted display primitives, `M-b`
     exiting the entire list to return `nil`, and returning `nil` when
     exhausted or `nil`) (sections 3, 4, 5, 6, 7, 8, 9, 10).
+5c. **Window label annotations**: append informational window label
+    annotations (`(current)`, `(reuse)`, or `(current, reuse)`) in the
+    Windows group of the dispatch prompt menu only (leaving each
+    window's `[KEY]` overlay clean and omitting `(side)`, `(dedicated)`,
+    `(excluded)`, and `(previous)` from the Windows group), marking the
+    selected window with `(current)` (including when ineligible or
+    inhibited) and any window in the window label scope displaying the
+    buffer directly or matching a non-nil `reuse-indirect` entry
+    (regardless of eligibility or `inhibit-same-window`) as well as any
+    window in the scope matched by `display-buffer-reuse-mode-window`
+    with `(reuse)`, together with Buttercup test coverage across
+    dispatch prompts (sections 5, 6).
 6. **Tests & docs sync**: add Buttercup coverage for every row and rule
    in sections 2–10 (including all 19 action
    functions, reuse-first caller function lists like `C-x 5 b`, non-list
@@ -1362,7 +1428,8 @@ Implementation tasks (ordered by dependency):
    `disbuf-pivot-reuse` / `disbuf-pivot-same-window` with `category`,
    `caller-buffer` header info, `disbuf-pivot-tab-frame-buffer-info`,
    quoted `(frame "NAME")` scope suffixes, custom
-   `disbuf-pivot-action-functions`, cannot-prompt contexts, `C-g` abort
+   `disbuf-pivot-action-functions`, Milestone 5c window label
+   annotations, cannot-prompt contexts, `C-g` abort
    vs. nil choice, and failure after choice); drop `ace-window` (and
    `avy`) from `Package-Requires` / `Makefile` / CI; update `README.md`
    (including one compact inline dispatch prompt visual glance plus

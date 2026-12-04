@@ -155,13 +155,16 @@ entries below are this package's terms, grouped by concept.
   means pressing that key.  The chosen window is the window the user
   chooses through a prompt or split action (a window displayed by
   unprompted display is not a chosen window).
-- **window label**, **window label scope** — a window label is a key
-  drawn on a window by the dispatch prompt and repeated in the Windows
-  group with the same face (`disbuf-pivot-active-key` or
-  `disbuf-pivot-inactive-key`).  The window label scope is the set
-  of windows labeled: the selected tab's windows when `tab-bar-mode` is
-  active, otherwise the selected frame's windows.  The dispatch prompt
-  menu window is outside the scope.
+- **window label**, **window label scope**, **window label annotation**
+  — a window label is a key drawn on a window by the dispatch prompt and
+  repeated in the Windows group with the same face
+  (`disbuf-pivot-active-key` or `disbuf-pivot-inactive-key`).  The
+  window label scope is the set of windows labeled: the selected tab's
+  windows when `tab-bar-mode` is active, otherwise the selected frame's
+  windows.  The dispatch prompt menu window is outside the scope.  A
+  window label annotation is the text `(current)`, `(reuse)`, or
+  `(current, reuse)` appended to a window label in the Windows group of
+  the dispatch prompt menu (not drawn on the window's overlay).
 - **dispatch prompt key**, **dispatch action**, **split action**,
   **dispatch action list** — a dispatch prompt key is any key the
   dispatch prompt reads: a window label, dispatch action,
