@@ -22,3 +22,8 @@ A bare path is a pointer.  Read the matching file before the task.
   (Core terms, Emacs terms, and Terms not used) and ask the maintainer
   before repeating an unlisted domain noun phrase or long non-term
   phrase, or before introducing a new term.
+- Never pass casual phrasing from chat or brainstorming into subagent
+  prompts or edits as approved documentation wording; translate it into
+  `docs/DOCUMENTATION_CONVENTION.md` terms or Lisp symbols first, and
+  manually inspect every added noun phrase in the diff rather than
+  relying on `Terms not used` regex scans alone.
