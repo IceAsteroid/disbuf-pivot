@@ -4,6 +4,29 @@
 
 ### User-visible Changes
 
+- Add: Milestone 5c window label annotations and faces.  Append
+  informational window label annotations — `(current)` on the selected
+  window (including when ineligible or inhibited), `(reuse)` on any
+  window in the window label scope displaying the buffer directly or
+  matching a non-nil `reuse-indirect` entry (regardless of eligibility
+  or `inhibit-same-window`) as well as any window in the scope matched
+  by `display-buffer-reuse-mode-window`, and `(current, reuse)` when
+  both apply — in the Windows group of the dispatch prompt menu only
+  (leaving each window's `[KEY]` overlay clean and omitting `(side)`,
+  `(dedicated)`, `(excluded)`, and `(previous)`).  Add the shared face
+  `disbuf-pivot-annotation` (`:inherit font-lock-type-face`,
+  `:group 'disbuf-pivot`) in `disbuf-pivot-window-utility.el`, have
+  `disbuf-pivot-tab-bar.el` require `dp-window-utility`, and style
+  `(current)`, `(reuse)`, and `(current, reuse)` with
+  `disbuf-pivot-annotation` across frame candidate annotations, the
+  state column of a tab candidate annotation, and window label
+  annotations.  Drop the `-face` suffix from all seven
+  `disbuf-pivot-tab-bar-*` faces (`disbuf-pivot-tab-bar-index`,
+  `disbuf-pivot-tab-bar-closed`, `disbuf-pivot-tab-bar-frame`,
+  `disbuf-pivot-tab-bar-new`, `disbuf-pivot-tab-bar-buffer`,
+  `disbuf-pivot-tab-bar-window`, and `disbuf-pivot-tab-bar-group`),
+  with `disbuf-pivot-tab-bar-index` styling `[N]` only in the state
+  column of a tab candidate annotation.
 - Add: Milestone 5b conditional reuse and same-window options, caller
   buffer info in dispatch prompts, tab prompts, and frame prompts,
   quoted `(frame "NAME")` scope suffixes, and
@@ -228,6 +251,20 @@
 
 ### Internal Changes
 
+- Test: add Milestone 5c Buttercup coverage in `test/core-test.el`,
+  `test/dispatch-prompt-test.el`, `test/intent-rules-test.el`,
+  `test/prefix-test.el`, and `test/tab-frame-test.el` for all 10 faces
+  (groups, defaults, dropped `-face` symbols, and
+  `disbuf-pivot-tab-bar-index` docstring), `disbuf-pivot-annotation`
+  across frame candidate annotations, the state column of a tab
+  candidate annotation, and window label annotations, and informational
+  `(current)`, `(reuse)`, and `(current, reuse)` in the Windows group
+  (across eligibility, `inhibit-same-window`, `reuse-indirect`,
+  `display-buffer-reuse-mode-window`,
+  `display-buffer-in-previous-window`, package prefix commands, existing
+  tab and frame targets, split-target selection, narrow wrapping, and
+  clean `[KEY]` overlays); sync `CONTRIBUTING.md`, `README.md`, and
+  `TODO.md`.
 - Docs: update `docs/DESIGN_RULESET.md` and `TODO.md` for settled
   Milestone 5c faces and renames.  Record the face rules in
   `docs/DESIGN_RULESET.md` section 8 (`defface` definitions for dispatch

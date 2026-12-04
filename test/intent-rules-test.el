@@ -2176,6 +2176,257 @@
         (kill-buffer buf)
         (kill-buffer other)))))
 
+(describe "disbuf-pivot Milestone 5c window label annotations in intent rules"
+  (it "annotates display-buffer-reuse-mode-window matches with (reuse) and omits (previous) from Windows group"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (dp-reuse 'ask)
+           (dp-same-window 'ask)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'right))
+           (w3 (split-window w2 nil 'below))
+           (b-el (get-buffer-create "*el*"))
+           (b-lisp (get-buffer-create "*ld*"))
+           (b-txt (get-buffer-create "*tx*"))
+           (b-target (get-buffer-create "*mt.el*"))
+           (menu-text nil))
+      (with-current-buffer b-el (emacs-lisp-mode))
+      (with-current-buffer b-lisp (lisp-data-mode))
+      (with-current-buffer b-txt (text-mode))
+      (with-current-buffer b-target (emacs-lisp-mode))
+      (set-window-buffer w1 b-lisp)
+      (set-window-buffer w2 b-el)
+      (set-window-buffer w3 b-txt)
+      (dp-action-mode +1)
+      (unwind-protect
+          (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                     (lambda (&rest _)
+                       (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                         (with-current-buffer mbuf
+                           (setq menu-text (buffer-string))))
+                       (kbd "M-b"))))
+            ;; 1. display-buffer-reuse-mode-window with explicit '(lisp-data-mode) matches
+            ;;    both w1 (same mode, selected -> (current, reuse)) and w2 (derived emacs-lisp-mode -> (reuse)),
+            ;;    while w3 (text-mode) gets no annotation.
+            (setq menu-text nil)
+            (display-buffer
+             b-target '((display-buffer-reuse-mode-window) (mode . lisp-data-mode)))
+            (expect menu-text :to-match "\\[1\\] \\*ld\\* (current, reuse)")
+            (expect menu-text :to-match "\\[2\\] \\*el\\* (reuse)")
+            (expect menu-text :to-match "\\[3\\] \\*tx\\*")
+            (expect menu-text :not :to-match "\\*tx\\* (")
+            (let* ((win-sec (string-match "^Windows" menu-text))
+                   (w2-pos (string-match "\\[2\\]" menu-text win-sec)))
+              (expect (get-text-property
+                       (string-match "(current, reuse)" menu-text win-sec)
+                       'face menu-text)
+                      :to-be 'dp-annotation)
+              (expect (get-text-property
+                       (string-match "(reuse)" menu-text w2-pos)
+                       'face menu-text)
+                      :to-be 'dp-annotation))
+
+            ;; 2. With inhibit-same-window on display-buffer-reuse-mode-window:
+            ;;    (a) selected w1 has matching mode only (not displaying b-target) ->
+            ;;        not matched by mode-reuse -> (current) only; w2 still gets (reuse)
+            (set-window-buffer w1 b-lisp)
+            (set-window-buffer w2 b-el)
+            (set-window-buffer w3 b-txt)
+            (setq menu-text nil)
+            (display-buffer
+             b-target '((display-buffer-reuse-mode-window)
+                        (mode . lisp-data-mode)
+                        (inhibit-same-window . t)))
+            (expect menu-text :to-match "\\[1\\] \\*ld\\* (current)")
+            (expect menu-text :not :to-match "(current, reuse)")
+            (expect menu-text :to-match "\\[2\\] \\*el\\* (reuse)")
+            ;;    (b) selected w1 displays b-target directly under inhibit-same-window:
+            ;;        w1 still gets (current, reuse) from direct display while w2 gets (reuse) from mode match
+            (set-window-buffer w1 b-target)
+            (set-window-buffer w2 b-el)
+            (set-window-buffer w3 b-txt)
+            (setq menu-text nil)
+            (display-buffer
+             b-target '((display-buffer-reuse-mode-window)
+                        (mode . lisp-data-mode)
+                        (inhibit-same-window . t)))
+            (expect menu-text :to-match "Default: \\[2\\] \\*el\\* (reuse)")
+            (expect menu-text :to-match "\\[1\\] \\*mt\\.el\\* (current, reuse)")
+            (expect menu-text :to-match "\\[2\\] \\*el\\* (reuse)")
+
+            ;; 3. Reuse-first chain (display-buffer-reuse-window display-buffer-reuse-mode-window):
+            ;;    first misses, second matches w2 (default mode emacs-lisp-mode) -> w2 gets (reuse)
+            (set-window-buffer w1 b-lisp)
+            (set-window-buffer w2 b-el)
+            (set-window-buffer w3 b-txt)
+            (setq menu-text nil)
+            (display-buffer
+             b-target '((display-buffer-reuse-window display-buffer-reuse-mode-window)))
+            (expect menu-text :to-match "\\[1\\] \\*ld\\* (current)")
+            (expect menu-text :to-match "\\[2\\] \\*el\\* (reuse)")
+
+            ;; 4. display-buffer-in-previous-window: preferred previous-window appears in Default:
+            ;;    as (previous window) and NEVER as (previous) in the Windows group
+            (set-window-buffer w1 b-lisp)
+            (set-window-buffer w2 b-el)
+            (set-window-buffer w3 b-txt)
+            (setq menu-text nil)
+            (display-buffer
+             b-target `((display-buffer-in-previous-window) (previous-window . ,w3)))
+            (expect menu-text :to-match "Default: \\[3\\] \\*tx\\* (previous window)")
+            (expect menu-text :to-match "\\[1\\] \\*ld\\* (current)")
+            (expect menu-text :not :to-match "\\*tx\\* (previous)")
+
+            ;; 5. display-buffer-same-window with dp-same-window = 'ask:
+            ;;    Windows group shows (current) in dp-annotation, while Default: (same window)
+            ;;    keeps the built-in default face (not dp-annotation)
+            (set-window-buffer w1 b-lisp)
+            (set-window-buffer w2 b-el)
+            (set-window-buffer w3 b-txt)
+            (setq menu-text nil)
+            (display-buffer b-target '((display-buffer-same-window)))
+            (expect menu-text :to-match "Default: \\[1\\] \\*ld\\* (same window)")
+            (expect menu-text :to-match "\\[1\\] \\*ld\\* (current)")
+            (let ((def-role (string-match "(same window)" menu-text))
+                  (win-cur (string-match "(current)" menu-text)))
+              (expect (get-text-property def-role 'face menu-text) :to-be nil)
+              (expect (get-text-property win-cur 'face menu-text) :to-be 'dp-annotation)))
+        (dp-action-mode -1)
+        (when (window-live-p w3) (delete-window w3))
+        (when (window-live-p w2) (delete-window w2))
+        (kill-buffer b-el)
+        (kill-buffer b-lisp)
+        (kill-buffer b-txt)
+        (kill-buffer b-target))))
+
+  (it "refreshes reuse annotations, facts, and defaults on retry, guards dead reusable-frames, and keeps mode-reuse independent of reuse-indirect no-swap"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (dp-reuse 'ask)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'right))
+           (w3 (split-window w2 nil 'below))
+           (b-other (get-buffer-create "*ro1*"))
+           (b-other2 (get-buffer-create "*ro2*"))
+           (b-el (get-buffer-create "*rel*"))
+           (b-target (get-buffer-create "*rtgt*"))
+           (b-ind (make-indirect-buffer b-target "*rtgt-ind*" t))
+           (orig-dp (symbol-function 'dp-window-utility-dispatch-prompt))
+           (calls 0)
+           (retry-menu nil))
+      (with-current-buffer b-other (fundamental-mode))
+      (with-current-buffer b-other2 (fundamental-mode))
+      (with-current-buffer b-el (emacs-lisp-mode))
+      (with-current-buffer b-target (emacs-lisp-mode))
+      (dp-action-mode +1)
+      (unwind-protect
+          (progn
+            ;; 1. display-buffer-reuse-window retry after w2 switches away from b-target:
+            ;;    w2 loses (reuse), Default becomes (None), Fact becomes no window displays
+            (set-window-buffer w1 b-other)
+            (set-window-buffer w2 b-target)
+            (set-window-buffer w3 b-other2)
+            (setq calls 0 retry-menu nil)
+            (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                       (lambda (&rest _)
+                         (setq calls (1+ calls))
+                         (if (= calls 1)
+                             (progn
+                               (set-window-buffer w2 b-other)
+                               [?3])
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq retry-menu (buffer-string))))
+                           (kbd "M-b"))))
+                      ((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (&rest args)
+                         (let ((res (apply orig-dp args)))
+                           (when (and (= calls 1) (eq (plist-get res :action) 'window))
+                             (delete-window (plist-get res :window)))
+                           res))))
+              (display-buffer b-target '((display-buffer-reuse-window)))
+              (expect calls :to-be 2)
+              (expect retry-menu :to-match "Default: (None)")
+              (expect retry-menu :to-match "Fact: no window displays the buffer")
+              (expect retry-menu :to-match "\\[1\\] \\*ro1\\* (current)")
+              (expect retry-menu :not :to-match "(reuse)"))
+
+            ;; 2. display-buffer-reuse-mode-window retry after w2 switches away from
+            ;;    emacs-lisp-mode while w1 switches into emacs-lisp-mode:
+            ;;    w2 loses (reuse), w1 picks up (current, reuse), Default clears, Fact updates
+            (setq w3 (split-window w2 nil 'below))
+            (set-window-buffer w1 b-other)
+            (set-window-buffer w2 b-el)
+            (set-window-buffer w3 b-other2)
+            (setq calls 0 retry-menu nil)
+            (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                       (lambda (&rest _)
+                         (setq calls (1+ calls))
+                         (if (= calls 1)
+                             (progn
+                               (set-window-buffer w2 b-other)
+                               (set-window-buffer w1 b-el)
+                               [?3])
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq retry-menu (buffer-string))))
+                           (kbd "M-b"))))
+                      ((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (&rest args)
+                         (let ((res (apply orig-dp args)))
+                           (when (and (= calls 1) (eq (plist-get res :action) 'window))
+                             (delete-window (plist-get res :window)))
+                           res))))
+              (display-buffer b-target '((display-buffer-reuse-mode-window)))
+              (expect calls :to-be 2)
+              (expect retry-menu :to-match "Default: (None)")
+              (expect retry-menu :to-match "Fact: window \\[1\\] displays the buffer")
+              (expect retry-menu :to-match "\\[1\\] \\*rel\\* (current, reuse)")
+              (expect retry-menu :not :to-match "\\[2\\] \\*ro1\\* (reuse)"))
+
+            ;; 3. display-buffer-reuse-mode-window combined with (reuse-indirect . buffer):
+            ;;    w2 displaying indirect buffer b-ind (emacs-lisp-mode) gets (reuse) in Windows
+            ;;    group, and selecting w2 swaps to b-target (no-swap semantics do NOT apply).
+            (set-window-buffer w1 b-other)
+            (set-window-buffer w2 b-ind)
+            (let ((seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu (buffer-string))))
+                           [?2])))
+                (let ((res (display-buffer
+                            b-target '((display-buffer-reuse-mode-window)
+                                       (reuse-indirect . buffer)))))
+                  (expect res :to-be w2)
+                  (expect (window-buffer w2) :to-be b-target)
+                  (expect seen-menu :to-match "\\[2\\] \\*rtgt-ind\\* (reuse)"))))
+
+            ;; 4. Dead reusable-frames target returns nil instead of falling back to selected frame
+            (set-window-buffer w1 b-target)
+            (let ((orig-framep (symbol-function 'framep))
+                  (orig-live (symbol-function 'frame-live-p))
+                  (f-dead 'fake-dead-rf))
+              (cl-letf (((symbol-function 'framep)
+                         (lambda (f) (or (eq f f-dead) (funcall orig-framep f))))
+                        ((symbol-function 'frame-live-p)
+                         (lambda (f) (if (eq f f-dead) nil (funcall orig-live f)))))
+                (expect (dp-action--find-reuse-windows
+                         b-target `((reusable-frames . ,f-dead)))
+                        :to-be nil)
+                (expect (dp-action--find-reuse-mode-windows
+                         b-target `((reusable-frames . ,f-dead)))
+                        :to-be nil))))
+        (dp-action-mode -1)
+        (when (window-live-p w3) (delete-window w3))
+        (when (window-live-p w2) (delete-window w2))
+        (when (buffer-live-p b-ind) (kill-buffer b-ind))
+        (kill-buffer b-other)
+        (kill-buffer b-other2)
+        (kill-buffer b-el)
+        (kill-buffer b-target)))))
+
 ;; Local Variables:
 ;; read-symbol-shorthands: (("dp-" . "disbuf-pivot-"))
 ;; End:

@@ -39,6 +39,10 @@ disbuf-pivot.el (feature disbuf-pivot)
 ├── disbuf-pivot-tab-bar.el (dp-tab-bar)
 └── tab-bar
 
+disbuf-pivot-tab-bar.el (dp-tab-bar)
+├── disbuf-pivot-window-utility.el (dp-window-utility)
+└── tab-bar
+
 disbuf-pivot-prefix.el (dp-prefix)
 ├── disbuf-pivot.el
 └── disbuf-pivot-window-utility.el

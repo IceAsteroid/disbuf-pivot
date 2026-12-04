@@ -20,6 +20,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'tab-bar)
+(require 'dp-window-utility)
 
 ;; Pacify the compiler for dynamic overrides.
 (defvar marginalia-annotators)
@@ -144,37 +145,37 @@ instead of gathering candidates from `disbuf-pivot-tab-prompt-scope'.")
 
 ;; --- Custom Faces ---
 
-(defface dp-tab-bar-index-face
+(defface dp-tab-bar-index
   '((t :inherit font-lock-type-face))
-  "Face for active indices and state markers in tab candidate annotations."
+  "Face for `[N]' in the state column of a tab candidate annotation."
   :group 'dp-tab-bar)
 
-(defface dp-tab-bar-closed-face
+(defface dp-tab-bar-closed
   '((t :inherit shadow))
   "Face for `(closed)' in the state column of a tab candidate annotation."
   :group 'dp-tab-bar)
 
-(defface dp-tab-bar-frame-face
+(defface dp-tab-bar-frame
   '((t :inherit font-lock-builtin-face))
   "Face for the frame column of a tab candidate annotation."
   :group 'dp-tab-bar)
 
-(defface dp-tab-bar-new-face
+(defface dp-tab-bar-new
   '((t :inherit font-lock-keyword-face))
   "Face for `(new)' in the state column of a tab candidate annotation."
   :group 'dp-tab-bar)
 
-(defface dp-tab-bar-buffer-face
+(defface dp-tab-bar-buffer
   '((t :inherit font-lock-doc-face))
   "Face for the buffer column of a tab candidate annotation."
   :group 'dp-tab-bar)
 
-(defface dp-tab-bar-window-face
+(defface dp-tab-bar-window
   '((t :inherit font-lock-constant-face))
   "Face for the window count column of a tab candidate annotation."
   :group 'dp-tab-bar)
 
-(defface dp-tab-bar-group-face
+(defface dp-tab-bar-group
   '((t :inherit font-lock-comment-face))
   "Face for the group column of a tab candidate annotation."
   :group 'dp-tab-bar)
@@ -680,22 +681,23 @@ tab reader."
    (t '(state windows group buffers))))
 
 (defun dp-tab-bar--format-state-column (entry)
-  "Return `(TEXT . FACE)' for the state column of candidate ENTRY."
+  "Return propertized text for the state column of candidate ENTRY."
   (let* ((idx (nth 1 entry))
          (meta (nthcdr 6 entry))
          (kind (or (plist-get meta :kind) (if idx 'active 'closed)))
          (current-p (plist-get meta :current))
          (reuse-p (plist-get meta :reuse)))
     (pcase kind
-      ('new (cons "(new)" 'dp-tab-bar-new-face))
-      ('closed (cons "(closed)" 'dp-tab-bar-closed-face))
+      ('new (propertize "(new)" 'face 'dp-tab-bar-new))
+      ('closed (propertize "(closed)" 'face 'dp-tab-bar-closed))
       (_
-       (let ((markers (delq nil (list (when current-p "current")
-                                      (when reuse-p "reuse")))))
-         (cons (if markers
-                   (format "[%d] (%s)" idx (mapconcat #'identity markers ", "))
-                 (format "[%d]" idx))
-               'dp-tab-bar-index-face))))))
+       (let ((idx-str (propertize (format "[%d]" idx)
+                                  'face 'dp-tab-bar-index))
+             (ann (dp-window-utility--format-annotation
+                   current-p reuse-p)))
+         (if ann
+             (concat idx-str " " ann)
+           idx-str))))))
 
 (defun dp-tab-bar--build-annotator (candidates)
   "Compute tab annotation column widths for CANDIDATES and return a closure."
@@ -737,7 +739,7 @@ tab reader."
         (when show-state
           (setq max-state
                 (max max-state
-                     (string-width (car (dp-tab-bar--format-state-column item))))))
+                     (string-width (dp-tab-bar--format-state-column item)))))
         (when (and idx show-frame)
           (setq max-frame
                 (max max-frame (string-width (format "frame:%s" frame-label)))))
@@ -768,24 +770,24 @@ tab reader."
                                   "frame"))
                  (cells nil))
             (when show-state
-              (let ((st (dp-tab-bar--format-state-column match)))
-                (push (list (car st) (cdr st) max-state) cells)))
+              (push (list (dp-tab-bar--format-state-column match) nil max-state)
+                    cells))
             (when (and idx show-frame)
               (push (list (format "frame:%s" frame-label)
-                          'dp-tab-bar-frame-face max-frame)
+                          'dp-tab-bar-frame max-frame)
                     cells))
             (when (and idx show-win win)
               (push (list (format "win:%d" win)
-                          'dp-tab-bar-window-face max-win)
+                          'dp-tab-bar-window max-win)
                     cells))
             (when (and idx show-grp)
               (push (list (format "group:%s"
                                   (if (and (stringp grp) (> (length grp) 0))
                                       grp "none"))
-                          'dp-tab-bar-group-face max-grp)
+                          'dp-tab-bar-group max-grp)
                     cells))
             (when (and idx (or show-buf other-frame-p) (stringp buf))
-              (push (list buf 'dp-tab-bar-buffer-face nil) cells))
+              (push (list buf 'dp-tab-bar-buffer nil) cells))
             (setq cells (nreverse cells))
             (let ((suffix ""))
               (when cells
@@ -799,7 +801,8 @@ tab reader."
                            for face = (nth 1 cell)
                            for col-max = (nth 2 cell)
                            do
-                           (push (propertize text 'face face) parts)
+                           (push (if face (propertize text 'face face) text)
+                                 parts)
                            (when (cdr tail)
                              (push (make-string
                                     (max 2 (+ (- (or col-max (string-width text))

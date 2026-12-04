@@ -98,11 +98,43 @@
       (expect (member '(dp-tab-bar custom-group) members) :to-be-truthy)
       (expect (member '(dp-prefix custom-group) members) :to-be-truthy)))
 
-  (it "defines the active and inactive dispatch prompt key faces and tab annotation faces"
-    (expect (facep 'dp-active-key) :to-be-truthy)
-    (expect (facep 'dp-inactive-key) :to-be-truthy)
-    (expect (facep 'dp-tab-bar-frame-face) :to-be-truthy)
-    (expect (facep 'dp-tab-bar-new-face) :to-be-truthy))
+  (it "defines all 10 Section 8 faces with their groups and defaults, dropping -face suffixes"
+    (let ((dp-members (get 'disbuf-pivot 'custom-group))
+          (tab-members (get 'dp-tab-bar 'custom-group)))
+      (dolist (spec '((dp-active-key (bold font-lock-keyword-face) disbuf-pivot)
+                      (dp-inactive-key shadow disbuf-pivot)
+                      (dp-annotation font-lock-type-face disbuf-pivot)
+                      (dp-tab-bar-index font-lock-type-face dp-tab-bar)
+                      (dp-tab-bar-closed shadow dp-tab-bar)
+                      (dp-tab-bar-frame font-lock-builtin-face dp-tab-bar)
+                      (dp-tab-bar-new font-lock-keyword-face dp-tab-bar)
+                      (dp-tab-bar-buffer font-lock-doc-face dp-tab-bar)
+                      (dp-tab-bar-window font-lock-constant-face dp-tab-bar)
+                      (dp-tab-bar-group font-lock-comment-face dp-tab-bar)))
+        (let ((face (nth 0 spec))
+              (inherit (nth 1 spec))
+              (grp (nth 2 spec)))
+          (expect (facep face) :to-be-truthy)
+          (expect (face-attribute face :inherit nil) :to-equal inherit)
+          (expect (member (list face 'custom-face)
+                          (if (eq grp 'disbuf-pivot) dp-members tab-members))
+                  :to-be-truthy))))
+    ;; None of the seven dropped -face symbols exist as faces
+    (dolist (old '(dp-tab-bar-index-face
+                   dp-tab-bar-closed-face
+                   dp-tab-bar-frame-face
+                   dp-tab-bar-new-face
+                   dp-tab-bar-buffer-face
+                   dp-tab-bar-window-face
+                   dp-tab-bar-group-face))
+      (expect (facep old) :to-be nil))
+    ;; disbuf-pivot-tab-bar-index docstring describes [N] only (no "state markers")
+    (let ((doc (face-documentation 'dp-tab-bar-index)))
+      (expect doc :to-match "\\[N\\]")
+      (expect doc :not :to-match "state markers"))
+    ;; disbuf-pivot-tab-bar requires dp-window-utility
+    (expect (featurep 'dp-window-utility) :to-be-truthy)
+    (expect (featurep 'dp-tab-bar) :to-be-truthy))
 
   (it "splits fairly by aspect ratio, falls back on tight axes, and handles dedicated windows"
     (delete-other-windows)

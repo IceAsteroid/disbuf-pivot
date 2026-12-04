@@ -113,6 +113,13 @@ back to a compact echo-area prompt while keeping window labels."
   "Face for inactive dispatch prompt keys."
   :group 'disbuf-pivot)
 
+(defface dp-annotation
+  '((t :inherit font-lock-type-face))
+  "Face for `(current)', `(reuse)', and `(current, reuse)' annotations.
+Used across frame candidate annotations, the state column of a tab
+candidate annotation, and window label annotations."
+  :group 'disbuf-pivot)
+
 (defvar dp-window-utility--in-prompt nil
   "Non-nil while the package is prompting or performing guarded display.")
 
@@ -668,6 +675,35 @@ DEFAULT-DESC is nil or empty)."
                       (dp-window-utility--detect-hanging-indent line)))))
       wrapped)))
 
+(defun dp-window-utility--format-annotation (current-p reuse-p)
+  "Return propertized `(current)', `(reuse)', or `(current, reuse)', or `nil'.
+CURRENT-P selects `(current)' and REUSE-P selects `(reuse)'; both combine
+as `(current, reuse)'.  The returned string uses `disbuf-pivot-annotation'."
+  (let ((parts (delq nil (list (when current-p "current")
+                               (when reuse-p "reuse")))))
+    (when parts
+      (propertize (format "(%s)" (mapconcat #'identity parts ", "))
+                  'face 'dp-annotation))))
+
+(defun dp-window-utility--window-reuse-p
+    (window buffer reuse-indirect &optional extra-reuse-windows)
+  "Return non-nil if WINDOW carries `(reuse)' for BUFFER.
+Matches when WINDOW is live and displays BUFFER directly, matches a
+non-nil REUSE-INDIRECT entry via `window-indirect-buffer-p', or is in
+EXTRA-REUSE-WINDOWS (such as windows matched by
+`display-buffer-reuse-mode-window')."
+  (let ((buf (dp-window-utility--resolve-buffer buffer)))
+    (and (window-live-p window)
+         (or (and buf
+                  (buffer-live-p buf)
+                  (or (eq (window-buffer window) buf)
+                      (and reuse-indirect
+                           (windowp window)
+                           (window-indirect-buffer-p window buf))))
+             (and extra-reuse-windows
+                  (memq window extra-reuse-windows)))
+         t)))
+
 (defun dp-window-utility--build-groups
     (window-entries split-entries caller-entry leave-entry bypass-entry
                     toggles toggle-all-key &optional split-mode)
@@ -689,9 +725,13 @@ highlight Windows group labels by `:splittable' instead of `:eligible'."
                            (plist-get entry :splittable)
                          (plist-get entry :eligible))
                        'dp-active-key
-                     'dp-inactive-key)))
+                     'dp-inactive-key))
+             (ann (dp-window-utility--format-annotation
+                   (plist-get entry :current)
+                   (plist-get entry :reuse))))
         (push (concat (propertize (format "[%s]" label) 'face face)
-                      " " buf-name)
+                      " " buf-name
+                      (when ann (concat " " ann)))
               win-lines)))
     ;; Group 2: Dispatch actions
     (when split-entries
@@ -1547,10 +1587,16 @@ Supported keyword ARGS:
   shown with `disbuf-pivot-inactive-key' and reports the rationale in
   the echo area if pressed.
 - `:sources' -- optional alist mapping window-setting keys to source labels.
+- `:reuse-windows' -- optional extra windows in the window label scope
+  to annotate with `(reuse)' (such as windows matched by
+  `display-buffer-reuse-mode-window').
 - `:frame' -- target frame (defaults to `selected-frame').
 - `:initial-feedback' -- optional echo-area feedback shown on entry."
   (unless (dp-window-utility-cannot-prompt-p)
     (let* ((excluded-window (plist-get args :excluded-window))
+           (reuse-windows (plist-get args :reuse-windows))
+           (buf (dp-window-utility--resolve-buffer buffer))
+           (reuse-indirect (alist-get 'reuse-indirect alist))
            (header-info
             (let ((info (plist-get args :header-info)))
               (if (plist-get info :caller-buffer)
@@ -1564,6 +1610,9 @@ Supported keyword ARGS:
            (caller-spec (plist-get args :caller-action))
            (sources (plist-get args :sources))
            (frame (or (plist-get args :frame) (selected-frame)))
+           (sel-win (if (and (framep frame) (not (eq frame (selected-frame))))
+                        (frame-selected-window frame)
+                      (selected-window)))
            (initial-feedback (plist-get args :initial-feedback))
            ;; Capture scroll bindings and hint BEFORE overriding-local-map.
            (scroll-bindings (dp-window-utility--scroll-key-bindings))
@@ -1600,7 +1649,10 @@ Supported keyword ARGS:
                      :buffer-name (buffer-name (window-buffer win))
                      :eligible (dp-window-utility-eligible-p
                                 win buffer excluded-window)
-                     :splittable (dp-window-utility-splittable-p win)))
+                     :splittable (dp-window-utility-splittable-p win)
+                     :current (eq win sel-win)
+                     :reuse (dp-window-utility--window-reuse-p
+                             win buf reuse-indirect reuse-windows)))
              scope-wins labels))
            ;; Track used events: configured window first-chars and split keys win.
            (used-events

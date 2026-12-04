@@ -537,27 +537,28 @@ Honors `reusable-frames', `(window--pop-up-frames alist)',
 `inhibit-same-window'.  Return `(PREFERRED . ALL-MATCHES)' where
 PREFERRED favors a window on the selected frame, or `nil' if none
 matches."
-  (let* ((frames (dp-action--resolve-reusable-frames alist))
-         (reuse-indirect (alist-get 'reuse-indirect alist))
-         (inhibit-same (alist-get 'inhibit-same-window alist))
-         (this-frame (selected-frame))
-         (raw (get-buffer-window-list buffer 'nomini frames reuse-indirect))
-         (matches (if inhibit-same
-                      (delq (selected-window) raw)
-                    raw)))
-    (when matches
-      (let ((preferred
-             (cond
-              ((and (eq buffer (window-buffer (selected-window)))
-                    (not inhibit-same)
-                    (memq (selected-window) matches))
-               (selected-window))
-              ((eq (window-frame (car matches)) this-frame)
-               (car matches))
-              ((cl-find-if (lambda (w) (eq (window-frame w) this-frame))
-                           (cdr matches)))
-              (t (car matches)))))
-        (cons preferred matches)))))
+  (let ((frames (dp-action--resolve-reusable-frames alist)))
+    (unless (and (framep frames) (not (frame-live-p frames)))
+      (let* ((reuse-indirect (alist-get 'reuse-indirect alist))
+             (inhibit-same (alist-get 'inhibit-same-window alist))
+             (this-frame (selected-frame))
+             (raw (get-buffer-window-list buffer 'nomini frames reuse-indirect))
+             (matches (if inhibit-same
+                          (delq (selected-window) raw)
+                        raw)))
+        (when matches
+          (let ((preferred
+                 (cond
+                  ((and (eq buffer (window-buffer (selected-window)))
+                        (not inhibit-same)
+                        (memq (selected-window) matches))
+                   (selected-window))
+                  ((eq (window-frame (car matches)) this-frame)
+                   (car matches))
+                  ((cl-find-if (lambda (w) (eq (window-frame w) this-frame))
+                               (cdr matches)))
+                  (t (car matches)))))
+            (cons preferred matches)))))))
 
 (defun dp-action--find-reuse-mode-windows (buffer alist)
   "Find windows matching the required major mode for BUFFER and ALIST.
@@ -565,35 +566,36 @@ Matches Emacs 31.1 `display-buffer-reuse-mode-window' 4-tier priority
 \(same-mode same-frame, same-mode other-frame, derived-mode same-frame,
 derived-mode other-frame).  Defaults `mode' to BUFFER's `major-mode'
 when omitted.  Return `(PREFERRED . ALL-MATCHES)' or `nil'."
-  (let* ((frames (dp-action--resolve-reusable-frames alist))
-         (mode-entry (assq 'mode alist))
-         (allowed-modes
-          (ensure-list
-           (if mode-entry
-               (cdr mode-entry)
-             (with-current-buffer buffer major-mode))))
-         (inhibit-same (alist-get 'inhibit-same-window alist))
-         (curwin (selected-window))
-         (curframe (selected-frame))
-         (windows (window-list-1 nil 'nomini frames))
-         same-same same-other derived-same derived-other)
-    (dolist (win windows)
-      (let ((kind (with-current-buffer (window-buffer win)
-                    (cond ((memq major-mode allowed-modes) 'same)
-                          ((derived-mode-p allowed-modes) 'derived)))))
-        (when (and kind
-                   (dp-window-utility-displayable-p win buffer)
-                   (not (and inhibit-same (eq win curwin))))
-          (if (eq curframe (window-frame win))
-              (if (eq kind 'same)
-                  (push win same-same)
-                (push win derived-same))
-            (if (eq kind 'same)
-                (push win same-other)
-              (push win derived-other))))))
-    (let ((ordered (nconc same-same same-other derived-same derived-other)))
-      (when ordered
-        (cons (car ordered) ordered)))))
+  (let ((frames (dp-action--resolve-reusable-frames alist)))
+    (unless (and (framep frames) (not (frame-live-p frames)))
+      (let* ((mode-entry (assq 'mode alist))
+             (allowed-modes
+              (ensure-list
+               (if mode-entry
+                   (cdr mode-entry)
+                 (with-current-buffer buffer major-mode))))
+             (inhibit-same (alist-get 'inhibit-same-window alist))
+             (curwin (selected-window))
+             (curframe (selected-frame))
+             (windows (window-list-1 nil 'nomini frames))
+             same-same same-other derived-same derived-other)
+        (dolist (win windows)
+          (let ((kind (with-current-buffer (window-buffer win)
+                        (cond ((memq major-mode allowed-modes) 'same)
+                              ((derived-mode-p allowed-modes) 'derived)))))
+            (when (and kind
+                       (dp-window-utility-displayable-p win buffer)
+                       (not (and inhibit-same (eq win curwin))))
+              (if (eq curframe (window-frame win))
+                  (if (eq kind 'same)
+                      (push win same-same)
+                    (push win derived-same))
+                (if (eq kind 'same)
+                    (push win same-other)
+                  (push win derived-other))))))
+        (let ((ordered (nconc same-same same-other derived-same derived-other)))
+          (when ordered
+            (cons (car ordered) ordered)))))))
 
 (defun dp-action--dereference-previous-window (alist)
   "Return the resolved `previous-window' entry from ALIST, or `nil'.
@@ -1074,6 +1076,11 @@ OPTS is a plist supporting:
   caller's function list is empty (for `inhibit-same-window' intent).
 - `:reuse-window' -- cross-frame window for `:action reuse-other-frame'.
 - `:reuse-matches' -- matching reuse windows for `reuse-indirect' check.
+- `:reuse-windows' -- optional extra windows to annotate with `(reuse)'
+  in the Windows group (such as windows matched by
+  `display-buffer-reuse-mode-window').
+- `:refresh-reuse-windows' -- optional 0-arg function recomputing
+  `:reuse-windows' when the dispatch prompt retries.
 - `:refresh-facts' -- optional 0-arg function recomputing `:window-facts'
   when the dispatch prompt retries.
 - `:initial-feedback' -- optional echo-area feedback shown on entry."
@@ -1086,6 +1093,8 @@ OPTS is a plist supporting:
          (fallback-fns (plist-get opts :fallback-fns))
          (reuse-win (plist-get opts :reuse-window))
          (reuse-matches (plist-get opts :reuse-matches))
+         (reuse-windows (plist-get opts :reuse-windows))
+         (refresh-reuse-windows (plist-get opts :refresh-reuse-windows))
          (refresh-facts (plist-get opts :refresh-facts))
          (sources (dp-action--alist-entry-sources alist))
          (feedback (plist-get opts :initial-feedback))
@@ -1102,6 +1111,7 @@ OPTS is a plist supporting:
                      :default default-spec
                      :header-info header-info
                      :sources sources
+                     :reuse-windows reuse-windows
                      :initial-feedback fb))))
         (pcase (plist-get res :action)
           ('window
@@ -1184,12 +1194,30 @@ OPTS is a plist supporting:
            (setq outcome nil
                  done t)))
         (unless done
+          (cond
+           ((functionp refresh-reuse-windows)
+            (setq reuse-windows (funcall refresh-reuse-windows)))
+           (reuse-windows
+            (setq reuse-windows (cl-remove-if-not #'window-live-p reuse-windows))))
+          (when reuse-matches
+            (setq reuse-matches (cl-remove-if-not #'window-live-p reuse-matches)))
           (when (pcase default-spec
-                  (`(:window ,dwin . ,_)
-                   (not (dp-window-utility-eligible-p
-                         dwin buffer excluded-win))))
+                  (`(:window ,dwin . ,rest)
+                   (or (not (dp-window-utility-eligible-p
+                             dwin buffer excluded-win))
+                       (and (equal (plist-get rest :role) "reuse")
+                            (not (dp-window-utility--window-reuse-p
+                                  dwin buffer
+                                  (alist-get 'reuse-indirect alist)
+                                  reuse-windows))))))
             (setq default-spec nil))
-          (when (and reuse-win (not (window-live-p reuse-win)))
+          (when (and reuse-win
+                     (or (not (window-live-p reuse-win))
+                         (and (or reuse-matches (functionp refresh-reuse-windows))
+                              (not (dp-window-utility--window-reuse-p
+                                    reuse-win buffer
+                                    (alist-get 'reuse-indirect alist)
+                                    reuse-windows)))))
             (setq reuse-win nil)
             (when (eq (plist-get caller-action :action) 'reuse-other-frame)
               (setq caller-action nil))
@@ -1254,9 +1282,21 @@ semantics apply (used by `display-buffer-reuse-window', not
          :caller-action caller-action
          :reuse-window preferred
          :reuse-matches indirect-matches
+         :reuse-windows (unless allow-indirect matches)
+         :refresh-reuse-windows
+         (unless allow-indirect
+           (lambda ()
+             (cdr (dp-action--find-reuse-mode-windows buffer alist))))
          :refresh-facts
          (lambda ()
-           (let ((live (cl-remove-if-not #'window-live-p matches)))
+           (let ((live
+                  (if allow-indirect
+                      (let ((ri (alist-get 'reuse-indirect alist)))
+                        (cl-remove-if-not
+                         (lambda (w)
+                           (dp-window-utility--window-reuse-p w buffer ri))
+                         matches))
+                    (cdr (dp-action--find-reuse-mode-windows buffer alist)))))
              (if live
                  (list (dp-action--format-window-list-fact live))
                '("no window displays the buffer")))))))))
@@ -1529,8 +1569,7 @@ Includes every tab on FRAME that already displays BUFFER."
   "Return a completion affixation function for frame CANDIDATES.
 REUSE-SET is a hash table of frames displaying the buffer and SEL-FRAME
 is the selected frame.  Appends frame candidate annotations `(current)',
-`(reuse)', or `(current, reuse)' styled with
-`disbuf-pivot-tab-bar-index-face'."
+`(reuse)', or `(current, reuse)' styled with `disbuf-pivot-annotation'."
   (let ((max-cand 0))
     (dolist (pair candidates)
       (setq max-cand (max max-cand (string-width (car pair)))))
@@ -1539,20 +1578,17 @@ is the selected frame.  Appends frame candidate annotations `(current)',
        (lambda (cand)
          (let* ((pair (assoc-string cand candidates))
                 (frame (cdr pair))
-                (markers
-                 (when pair
-                   (delq nil
-                         (list (when (eq frame sel-frame) "current")
-                               (when (gethash frame reuse-set) "reuse")))))
+                (ann (when pair
+                       (dp-window-utility--format-annotation
+                        (eq frame sel-frame)
+                        (gethash frame reuse-set))))
                 (suffix
-                 (if markers
+                 (if ann
                      (concat
                       (make-string
                        (max 2 (+ (- max-cand (string-width cand)) 2))
                        ?\s)
-                      (propertize
-                       (format "(%s)" (mapconcat #'identity markers ", "))
-                       'face 'dp-tab-bar-index-face))
+                      ann)
                    "")))
            (list cand "" suffix)))
        cands))))

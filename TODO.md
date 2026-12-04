@@ -5,8 +5,8 @@ Normative specification: `docs/DESIGN_RULESET.md`.
 
 ## Implementation milestones
 
-Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5b
-implemented, Milestones 5c and 6 remaining.  Order of work (see
+Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5c
+implemented, Milestone 6 remaining.  Order of work (see
 `docs/DESIGN_RULESET.md` section 11):
 
 1. [x] Core options/faces, per-buffer `displayable` / `eligible` /
@@ -143,7 +143,7 @@ implemented, Milestones 5c and 6 remaining.  Order of work (see
    `funcall` as unintercepted display primitives, `M-b` exits the entire
    list to return `nil`, and an exhausted or `nil` list returns `nil` to
    `display-buffer`).
-5c. [ ] Window label annotations and faces: append informational
+5c. [x] Window label annotations and faces: append informational
    `(current)` (selected window, including when ineligible or
    inhibited), `(reuse)` (any window in the window label scope
    displaying the buffer directly or matching a non-nil `reuse-indirect`
