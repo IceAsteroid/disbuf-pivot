@@ -296,10 +296,12 @@
               (let ((hdr (plist-get seen-opts :header-info))
                     (ca (plist-get seen-opts :caller-action))
                     (srcs (plist-get seen-opts :sources)))
-                ;; Caller: summarizes caller's ACTION strictly, omits reusable-frames!
+                ;; Caller buffer + Caller intent summarize caller's ACTION strictly, omit reusable-frames!
+                (expect (plist-get hdr :caller-buffer)
+                        :to-equal "Caller buffer: \"*m5-hdr-buf*\" [fundamental-mode]")
                 (expect (plist-get hdr :caller-intent)
                         :to-equal
-                        "Caller (compile): below the selected window, preserve width; else child frame")
+                        "Caller intent (compile): below the selected window, preserve width; else child frame")
                 ;; source-entries labels overriding, display-buffer-alist, and base action
                 ;; and omits unread reusable-frames!
                 (expect (plist-get hdr :source-entries)
@@ -473,8 +475,10 @@
                 (dp-same-window-prefix)
                 (expect (display-buffer buf t) :to-be w2)
                 (expect (plist-get seen-opts :default) :to-be nil)
+                (expect (plist-get (plist-get seen-opts :header-info) :caller-buffer)
+                        :to-equal "Caller buffer: \"*m5-same-buf*\" [fundamental-mode]")
                 (expect (plist-get (plist-get seen-opts :header-info) :caller-intent)
-                        :to-equal "Caller: other window")
+                        :to-equal "Caller intent: other window")
                 (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
                         :to-equal '("selected window cannot display"))
                 (expect (plist-get (plist-get seen-opts :caller-action) :action)
@@ -838,7 +842,7 @@
             ;; 1. other-tab-prefix: strictly selected frame (ignores reusable-frames . t and
             ;;    dp-tab-prompt-scope . t), marks current tab (current, reuse) and non-current
             ;;    reuse tab (reuse), preselects first non-current (reuse) tab "docs", and
-            ;;    summarizes caller's ACTION in Caller:!
+            ;;    summarizes caller's ACTION in Caller intent:!
             (let (seen-prompt seen-names seen-cands seen-header seen-ca)
               (cl-letf (((symbol-function 'tab-bar-tabs)
                          (lambda (&optional f)
@@ -863,7 +867,9 @@
                 (display-buffer buf '((display-buffer-below-selected)
                                       (reusable-frames . t)
                                       (category . help)))
-                (expect seen-prompt :to-equal "Select or create tab: ")
+                (expect seen-prompt
+                        :to-equal
+                        "Select or create tab (caller: \"*m5-tab-buf*\" [fundamental-mode]): ")
                 ;; Only selected frame's tabs (+ closed history), "docs" preselected first!
                 (expect seen-names :to-equal '("docs" "main" "notes" "archive"))
                 (let* ((ann (dp-tab-bar--build-annotator seen-cands))
@@ -871,8 +877,10 @@
                        (docs-suf (nth 2 (funcall ann "docs"))))
                   (expect main-suf :to-match "\\[1\\] (current, reuse)")
                   (expect docs-suf :to-match "\\[3\\] (reuse)"))
+                (expect (plist-get seen-header :caller-buffer)
+                        :to-equal "Caller buffer: \"*m5-tab-buf*\" [fundamental-mode]")
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller (help): below the selected window")
+                        :to-equal "Caller intent (help): below the selected window")
                 (expect (plist-get seen-header :placement-path)
                         :to-equal "tab \"docs\"")
                 (expect (plist-get seen-ca :action) :to-be nil)))
@@ -1019,7 +1027,9 @@
                 (display-buffer
                  buf (list '(display-buffer-below-selected)
                            (cons 'frame-predicate (lambda (f) (eq f f2)))))
-                (expect seen-prompt :to-equal "Select or create frame: ")
+                (expect seen-prompt
+                        :to-equal
+                        "Select or create frame (caller: \"*m5-frame-buf*\" [fundamental-mode]): ")
                 ;; All 3 offered (frame-predicate ignored!), F3 preselected first!
                 (expect seen-names :to-equal '("F3" "F1" "F2"))
                 (let ((f3-suf (nth 2 (assoc "F3" seen-affix)))
@@ -1032,8 +1042,10 @@
                   (expect f1-suf :to-match "(current, reuse)")
                   (expect f2-suf :to-equal ""))
                 ;; Header summarizes caller's ACTION + Path: frame "F2"
+                (expect (plist-get seen-header :caller-buffer)
+                        :to-equal "Caller buffer: \"*m5-frame-buf*\" [fundamental-mode]")
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: below the selected window")
+                        :to-equal "Caller intent: below the selected window")
                 (expect (plist-get seen-header :placement-path)
                         :to-equal "frame \"F2\"")))
 
@@ -1338,7 +1350,7 @@
                 (display-buffer buf '((display-buffer-reuse-window)
                                       (reusable-frames . visible)))
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: reuse, search visible frames")
+                        :to-equal "Caller intent: reuse, search visible frames")
                 (expect (plist-get seen-header :source-entries) :to-equal nil)))
 
             ;; Third FRAME argument (extra action) shown in source-entries for reuse rule
@@ -1350,7 +1362,7 @@
                            (setq seen-header (plist-get opts :header-info))
                            (list :action 'window :window w2 :alist a))))
                 (display-buffer buf '((display-buffer-reuse-window)) 'visible)
-                (expect (plist-get seen-header :caller-intent) :to-equal "Caller: reuse")
+                (expect (plist-get seen-header :caller-intent) :to-equal "Caller intent: reuse")
                 (expect (plist-get seen-header :source-entries)
                         :to-equal '("extra action: search visible frames"))))
 
@@ -1721,7 +1733,7 @@
                   (expect (alist-get 'window-height srcs) :to-equal "overriding action")
                   (expect (alist-get 'preserve-size srcs) :to-equal "base action")
                   (expect (plist-get hdr :caller-intent)
-                          :to-equal "Caller (mycat): no preference, a 12-line window")))
+                          :to-equal "Caller intent (mycat): no preference, a 12-line window")))
               ;; Without category, (derived-mode . text-mode) matches and labels window-width!
               (let ((display-buffer-overriding-action '(nil)))
                 (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
@@ -1766,6 +1778,136 @@
         (when (window-live-p w2) (delete-window w2))
         (kill-buffer buf)
         (kill-buffer excluded)
+        (kill-buffer other)))))
+
+(describe "disbuf-pivot Milestone 5b prefix rules (same-window/reuse exclusions and caller buffer info)"
+  (it "ignores disbuf-pivot-same-window and disbuf-pivot-reuse in package prefix commands and formats disbuf-pivot-tab-frame-buffer-info"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (tab-bar-show nil)
+           (tab-bar-mode nil)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'below))
+           (f1 (selected-frame))
+           (f2 'fake-m5b-f2)
+           (buf (get-buffer-create "*m5b-pref.el*"))
+           (other (get-buffer-create "*m5b-pref-other*"))
+           (orig-live (symbol-function 'frame-live-p))
+           (orig-vis (symbol-function 'frame-visible-p))
+           (orig-parent (symbol-function 'frame-parent))
+           (orig-param (symbol-function 'frame-parameter)))
+      (with-current-buffer buf (emacs-lisp-mode))
+      (set-window-buffer w1 other)
+      (set-window-buffer w2 buf)
+      (select-window w1)
+      (unwind-protect
+          (progn
+            ;; 1. disbuf-pivot-same-window-prefix ignores dp-same-window = 'ask
+            ;;    and dp-reuse = 'ask when selected window is displayable!
+            (let ((dp-same-window 'ask)
+                  (dp-reuse 'ask)
+                  (prompt-calls 0))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (&rest _) (setq prompt-calls (1+ prompt-calls)) nil)))
+                (dp-same-window-prefix)
+                (expect (display-buffer buf) :to-be w1)
+                (expect prompt-calls :to-be 0)))
+
+            ;; 2. disbuf-pivot-same-window-prefix from a child frame ignores dp-same-window = 'ask!
+            (let* ((child 'fake-m5b-child)
+                   (dp-same-window 'ask)
+                   (prompt-calls 0))
+              (set-window-buffer w1 other)
+              (cl-letf (((symbol-function 'selected-frame) (lambda () child))
+                        ((symbol-function 'frame-live-p)
+                         (lambda (f) (or (eq f child) (funcall orig-live f))))
+                        ((symbol-function 'frame-parent)
+                         (lambda (f) (if (eq f child) f1 (funcall orig-parent f))))
+                        ((symbol-function 'select-frame-set-input-focus) #'ignore)
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (&rest _) (setq prompt-calls (1+ prompt-calls)) nil)))
+                (dp-same-window-prefix)
+                (expect (window-live-p (display-buffer buf)) :to-be-truthy)
+                (expect prompt-calls :to-be 0)))
+
+            ;; 3. disbuf-pivot-other-tab-prefix honors dp-tab-frame-buffer-info
+            ;;    across t, nil, '(name), '(mode), and '(name mode)
+            (dolist (case
+                     '((t "Select or create tab (caller: \"*m5b-pref.el*\" [emacs-lisp-mode]): ")
+                       (nil "Select or create tab: ")
+                       ((name) "Select or create tab (caller: \"*m5b-pref.el*\"): ")
+                       ((mode) "Select or create tab (caller: [emacs-lisp-mode]): ")
+                       ((name mode) "Select or create tab (caller: \"*m5b-pref.el*\" [emacs-lisp-mode]): ")))
+              (let ((dp-tab-frame-buffer-info (car case))
+                    (expected (cadr case))
+                    (seen-prompt nil))
+                (cl-letf (((symbol-function 'tab-bar-tabs)
+                           (lambda (&optional _f) '((current-tab (name . "main")))))
+                          ((symbol-function 'tab-bar-select-tab) #'ignore)
+                          ((symbol-function 'completing-read)
+                           (lambda (prompt &rest _)
+                             (setq seen-prompt prompt)
+                             "main"))
+                          ((symbol-function 'dp-window-utility-dispatch-prompt)
+                           (lambda (_b a &rest _)
+                             (list :action 'window :window w1 :alist a))))
+                  (dp-other-tab-prefix)
+                  (display-buffer buf)
+                  (expect seen-prompt :to-equal expected))))
+
+            ;; 4. disbuf-pivot-other-frame-prefix and its frame prompt's tab step
+            ;;    honor dp-tab-frame-buffer-info across t, nil, '(name), '(mode)
+            (cl-letf (((symbol-function 'frame-list) (lambda () (list f1 f2)))
+                      ((symbol-function 'frame-live-p)
+                       (lambda (f) (or (memq f (list f1 f2)) (funcall orig-live f))))
+                      ((symbol-function 'frame-visible-p)
+                       (lambda (f) (if (eq f f2) t (funcall orig-vis f))))
+                      ((symbol-function 'frame-parent)
+                       (lambda (f) (if (eq f f2) nil (funcall orig-parent f))))
+                      ((symbol-function 'frame-parameter)
+                       (lambda (f p)
+                         (if (eq p 'name)
+                             (if (eq f f2) "F2" "F1")
+                           (and (framep f) (funcall orig-param f p)))))
+                      ((symbol-function 'select-frame-set-input-focus) #'ignore)
+                      ((symbol-function 'tab-bar-tabs)
+                       (lambda (&optional _f)
+                         '((current-tab (name . "one"))
+                           (tab (name . "two") (ws (buffer "*x*"))))))
+                      ((symbol-function 'tab-bar-select-tab) #'ignore))
+              (dolist (case
+                       '((t
+                          "Select or create frame (caller: \"*m5b-pref.el*\" [emacs-lisp-mode]): "
+                          "Select or create tab (frame \"F2\"; caller: \"*m5b-pref.el*\" [emacs-lisp-mode]): ")
+                         (nil
+                          "Select or create frame: "
+                          "Select or create tab (frame \"F2\"): ")
+                         ((name)
+                          "Select or create frame (caller: \"*m5b-pref.el*\"): "
+                          "Select or create tab (frame \"F2\"; caller: \"*m5b-pref.el*\"): ")
+                         ((mode)
+                          "Select or create frame (caller: [emacs-lisp-mode]): "
+                          "Select or create tab (frame \"F2\"; caller: [emacs-lisp-mode]): ")))
+                (let ((dp-tab-frame-buffer-info (nth 0 case))
+                      (exp-frame (nth 1 case))
+                      (exp-tab (nth 2 case))
+                      (seen-frame nil)
+                      (seen-tab nil))
+                  (cl-letf (((symbol-function 'completing-read)
+                             (lambda (prompt &rest _)
+                               (if (string-match-p "create frame" prompt)
+                                   (progn (setq seen-frame prompt) "F2")
+                                 (setq seen-tab prompt)
+                                 "two")))
+                            ((symbol-function 'dp-window-utility-dispatch-prompt)
+                             (lambda (_b a &rest _)
+                               (list :action 'window :window w1 :alist a))))
+                    (dp-other-frame-prefix)
+                    (display-buffer buf)
+                    (expect seen-frame :to-equal exp-frame)
+                    (expect seen-tab :to-equal exp-tab))))))
+        (when (window-live-p w2) (delete-window w2))
+        (kill-buffer buf)
         (kill-buffer other)))))
 
 ;; Local Variables:

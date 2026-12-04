@@ -4,6 +4,38 @@
 
 ### User-visible Changes
 
+- Add: Milestone 5b conditional reuse and same-window options, caller
+  buffer info in dispatch prompts, tab prompts, and frame prompts,
+  quoted `(frame "NAME")` scope suffixes, and
+  `disbuf-pivot-action-functions` customization rules.  Widen
+  `disbuf-pivot-reuse` (default `auto`) to also accept
+  `(auto . CONDITIONS)` and `(ask . CONDITIONS)` (evaluating
+  `buffer-match-p` conditions with the caller's ACTION as the third
+  argument so `category` matches; does not apply to package prefix
+  commands).  Add `disbuf-pivot-same-window` (default `auto`) accepting
+  the same four values (`auto`, `ask`, `(auto . CONDITIONS)`,
+  `(ask . CONDITIONS)`), governing both explicit
+  `display-buffer-same-window` callers (with `(same window)` dispatch
+  prompt default when asking) and the regulated
+  `display-buffer-same-window` step in `disbuf-pivot-action-functions`
+  (with `(selected window)` dispatch prompt default when asking), while
+  `disbuf-pivot-same-window-prefix` remains unprompted when the selected
+  window is displayable and `disbuf-pivot-same-window-conflict`
+  continues to govern same-window conflicts.  Add `caller-buffer` as the
+  first part of `disbuf-pivot-header-info`, rendering
+  `Caller buffer: "<name>" [<major-mode>]` above `Caller intent:` across
+  all dispatch prompts, and rename the caller intent header label from
+  `Caller:` / `Caller (<category>):` to `Caller intent:` /
+  `Caller intent (<category>):`.  Add
+  `disbuf-pivot-tab-frame-buffer-info` (default `t`; `t`, `nil`, or a
+  subset of `(name mode)`) to display caller buffer info inside
+  `(caller: ...)` across caller tab prompts, caller frame prompts,
+  package prefix commands, and the frame prompt's tab step (leaving tab
+  prompts outside the pivot unchanged), and quote the frame name in tab
+  prompt scope suffixes as `(frame "NAME")`.  Support uncompiled lambda
+  values for single-function `disbuf-pivot-action-functions` and ensure
+  `M-b` inside regulated `display-buffer-same-window` exits the entire
+  `disbuf-pivot-action-functions` list immediately.
 - Add: Milestone 5 package prefix commands, frame candidate annotations,
   informational `(reuse)` markers across all tab prompts at the pivot,
   `reusable-frames` header phrasing, and `C-g` restoration.  Replace
@@ -196,6 +228,16 @@
 
 ### Internal Changes
 
+- Test: add Milestone 5b Buttercup coverage in `test/core-test.el`,
+  `test/dispatch-prompt-test.el`, `test/intent-rules-test.el`,
+  `test/prefix-test.el`, and `test/tab-frame-test.el` for widened
+  `disbuf-pivot-reuse`, `disbuf-pivot-same-window` (explicit callers,
+  regulated `disbuf-pivot-action-functions` step, conflict precedence,
+  and package prefix exclusions), five-part `disbuf-pivot-header-info`
+  and `Caller buffer:` / `Caller intent:` rendering,
+  `disbuf-pivot-tab-frame-buffer-info` across pivot and outside-the-pivot
+  prompts, quoted `(frame "NAME")` suffixes, and
+  `disbuf-pivot-action-functions` customization rules.
 - Docs: align the `disbuf-pivot-reuse` and `disbuf-pivot-same-window`
   descriptions in `docs/DESIGN_RULESET.md` and `TODO.md` so both options
   follow the same structure (stating the shared four-value

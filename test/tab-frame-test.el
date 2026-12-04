@@ -233,7 +233,7 @@
                                     (zerop reader-calls)))
                         (check "tab: the package's entry asks the reader with Section 6 prompt"
                                (equal reader-args
-                                      '("Select or create tab (caller: new tab): "
+                                      '("Select or create tab (caller: \"*tab-reader*\" [fundamental-mode]; new tab): "
                                         "")))))))
               (fset 'dp-tab-bar-read-tab-name original)))
 
@@ -472,7 +472,7 @@
                        (and (eq (car-safe result) w2)
                             (eq (cdr-safe result) 'reuse)
                             (equal seen-prompt
-                                   "Select or create tab (caller: existing tab \"two\"): ")
+                                   "Select or create tab (caller: \"*tab-reuse2*\" [fundamental-mode]; existing tab \"two\"): ")
                             (equal (nreverse calls) '((select 2))))))))
 
           ;;; ---- the other-tab prefix
@@ -665,7 +665,7 @@
                        (setq seen-prompt prompt seen-names coll)
                        "")))
             (dp-tab-bar-read-tab-name nil nil f2)
-            (expect seen-prompt :to-equal "Select or create tab (frame F2): ")
+            (expect seen-prompt :to-equal "Select or create tab (frame \"F2\"): ")
             (expect seen-names :to-equal '("docs" "archive")))))))
 
   (it "exposes preselected candidate first and on M-n while keeping DEF empty"
@@ -797,9 +797,11 @@
                 (expect seen-names :to-equal '("docs" "main" "notes" "archive"))
                 (expect seen-prompt
                         :to-equal
-                        "Select or create tab (caller: existing tab \"docs\", ignore current tab): ")
+                        "Select or create tab (caller: \"*m4-reuse-buf*\" [fundamental-mode]; existing tab \"docs\", ignore current tab): ")
+                (expect (plist-get seen-header :caller-buffer)
+                        :to-equal "Caller buffer: \"*m4-reuse-buf*\" [fundamental-mode]")
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: existing tab \"docs\", search all frames")
+                        :to-equal "Caller intent: existing tab \"docs\", search all frames")
                 ;; Annotations with show-extra-states = nil on multi-frame prompt:
                 ;; - docs (other frame, index 2): state [2] (reuse), auto frame:F2, auto buffer *m4-reuse-buf*
                 ;; - main (selected frame): state [1] (current, reuse), auto frame:F1, NO buffer
@@ -863,11 +865,11 @@
                 (expect seen-names :to-equal '("main" "notes" "docs" "archive"))
                 (expect seen-prompt
                         :to-equal
-                        "Select or create tab (caller: new tab, ignore current tab): ")
+                        "Select or create tab (caller: \"*m4-reuse-buf*\" [fundamental-mode]; new tab, ignore current tab): ")
                 (expect (plist-get (nthcdr 6 (assoc "docs" seen-cands)) :reuse) :to-be t)
                 (expect (plist-get (nthcdr 6 (assoc "docs" seen-cands)) :preselect) :to-be nil)
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: new tab, search all frames"))))
+                        :to-equal "Caller intent: new tab, search all frames"))))
         (kill-buffer buf)
         (kill-buffer other))))
 
@@ -946,12 +948,15 @@
                            (list :action 'window :window w2 :alist a))))
                 (expect (display-buffer buf '((display-buffer-in-new-tab)))
                         :to-be w2)
-                (expect seen-prompt :to-equal "Select or create tab (caller: new tab): ")
+                (expect seen-prompt
+                        :to-equal "Select or create tab (caller: \"*m4-new-tab*\" [fundamental-mode]; new tab): ")
                 (expect seen-names :to-equal '("main" "notes" "archive"))
                 (expect (plist-get seen-header :placement-path)
                         :to-equal "tab \"notes\"")
+                (expect (plist-get seen-header :caller-buffer)
+                        :to-equal "Caller buffer: \"*m4-new-tab*\" [fundamental-mode]")
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: new tab")
+                        :to-equal "Caller intent: new tab")
                 (expect (plist-get seen-caller :action) :to-be nil)))
 
             ;; 2. Unmatched tab-name: added first as (new)
@@ -966,7 +971,7 @@
                                               (tab-name . "scratch-notes")))
                         :to-be w1)
                 (expect seen-prompt
-                        :to-equal "Select or create tab (caller: new tab \"scratch-notes\"): ")
+                        :to-equal "Select or create tab (caller: \"*m4-new-tab*\" [fundamental-mode]; new tab \"scratch-notes\"): ")
                 (expect seen-names
                         :to-equal '("scratch-notes" "main" "notes" "archive"))
                 (expect (plist-get (nthcdr 6 (assoc "scratch-notes" seen-cands)) :kind)
@@ -984,7 +989,7 @@
                                               (tab-name . "archive")))
                         :to-be w1)
                 (expect seen-prompt
-                        :to-equal "Select or create tab (caller: new tab \"archive\"): ")
+                        :to-equal "Select or create tab (caller: \"*m4-new-tab*\" [fundamental-mode]; new tab \"archive\"): ")
                 (expect seen-names :to-equal '("archive" "main" "notes"))
                 (expect (plist-get (nthcdr 6 (assoc "archive" seen-cands)) :kind)
                         :to-be 'closed)))
@@ -1000,7 +1005,7 @@
                                               (tab-name . "notes")))
                         :to-be w1)
                 (expect seen-prompt
-                        :to-equal "Select or create tab (caller: new tab \"notes\"): ")
+                        :to-equal "Select or create tab (caller: \"*m4-new-tab*\" [fundamental-mode]; new tab \"notes\"): ")
                 (expect seen-names :to-equal '("main" "notes" "archive")))))
         (dp-action-mode -1)
         (when (window-live-p w2) (delete-window w2))
@@ -1218,13 +1223,15 @@
                            (list :action 'window :window (selected-window) :alist a))))
                 (display-buffer buf '((display-buffer-use-some-frame)))
                 (expect seen-prompt
-                        :to-equal "Select or create frame (caller: existing frame \"F2\"): ")
+                        :to-equal "Select or create frame (caller: \"*m4-frame*\" [fundamental-mode]; existing frame \"F2\"): ")
                 (expect seen-names :to-equal '("F2" "F1" "F2<2>"))
                 (expect seen-def :to-be nil)
                 (expect (car mn-items) :to-equal "F2")
                 (expect (plist-get seen-header :placement-path) :to-equal "frame \"F2\"")
+                (expect (plist-get seen-header :caller-buffer)
+                        :to-equal "Caller buffer: \"*m4-frame*\" [fundamental-mode]")
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: existing frame \"F2\"")))
+                        :to-equal "Caller intent: existing frame \"F2\"")))
 
             ;; 2. display-buffer-use-some-frame with frame-predicate preselects matching frame
             (let (seen-prompt seen-names)
@@ -1239,7 +1246,7 @@
                                           (cons 'frame-predicate
                                                 (lambda (f) (eq f f3)))))
                 (expect seen-prompt
-                        :to-equal "Select or create frame (caller: existing frame \"F2\"): ")
+                        :to-equal "Select or create frame (caller: \"*m4-frame*\" [fundamental-mode]; existing frame \"F2\"): ")
                 (expect seen-names :to-equal '("F2"))))
 
             ;; 3. display-buffer-pop-up-frame has no preselect, quotes param name, offers existing frames,
@@ -1272,14 +1279,14 @@
                                            display-buffer-pop-up-frame)
                                           (pop-up-frame-parameters . ((name . "Scratch")))))
                     (expect seen-frame-prompt
-                            :to-equal "Select or create frame (caller: new frame \"Scratch\"): ")
+                            :to-equal "Select or create frame (caller: \"*m4-frame*\" [fundamental-mode]; new frame \"Scratch\"): ")
                     (expect seen-frame-names :to-equal '("F1" "F2" "F2<2>"))
                     (expect seen-tab-prompt
-                            :to-equal "Select or create tab (frame F2): ")
+                            :to-equal "Select or create tab (frame \"F2\"; caller: \"*m4-frame*\" [fundamental-mode]): ")
                     (expect (plist-get seen-header :placement-path)
                             :to-equal "frame \"F2\" > tab \"two\"")
                     (expect (plist-get seen-header :caller-intent)
-                            :to-equal "Caller: reuse; else new frame"))
+                            :to-equal "Caller intent: reuse; else new frame"))
                 (kill-buffer other))))
         (dp-action-mode -1)
         (kill-buffer buf))))
@@ -1418,7 +1425,7 @@
                          (lambda (&rest _) (selected-window))))
                 (display-buffer buf '((display-buffer-use-some-frame)))
                 (expect seen-prompt
-                        :to-equal "Select or create frame (caller: existing frame): ")
+                        :to-equal "Select or create frame (caller: \"*m4-edge*\" [fundamental-mode]; existing frame): ")
                 (expect (length seen-names) :to-be 1)))
 
             ;; 4. M-b bypass from existing-tab dispatch prompt returns nil so later action runs;
@@ -1651,7 +1658,7 @@
                 (kill-buffer other))))
         (kill-buffer buf))))
 
-  (it "quotes tab and frame names in Caller: header info for existing and new targets"
+  (it "quotes tab and frame names in Caller intent: header info for existing and new targets"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (tab-bar-show nil)
@@ -1674,7 +1681,7 @@
                          (tab (name . "notes") (ws (leaf (buffer "notes.org")))))))
                     ((symbol-function 'tab-bar-select-tab) #'ignore)
                     ((symbol-function 'select-frame-set-input-focus) #'ignore))
-            ;; 1. display-buffer-in-tab matching existing tab-name -> Caller: existing tab "notes"
+            ;; 1. display-buffer-in-tab matching existing tab-name -> Caller intent: existing tab "notes"
             (let (seen-header)
               (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "notes"))
                         ((symbol-function 'dp-window-utility-dispatch-prompt)
@@ -1683,8 +1690,8 @@
                            (list :action 'window :window (selected-window) :alist a))))
                 (display-buffer buf '((display-buffer-in-tab) (tab-name . "notes")))
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: existing tab \"notes\"")))
-            ;; 2. display-buffer-in-tab with new tab-name -> Caller: new tab "scratch-notes"
+                        :to-equal "Caller intent: existing tab \"notes\"")))
+            ;; 2. display-buffer-in-tab with new tab-name -> Caller intent: new tab "scratch-notes"
             (let (seen-header)
               (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "notes"))
                         ((symbol-function 'dp-window-utility-dispatch-prompt)
@@ -1693,8 +1700,8 @@
                            (list :action 'window :window (selected-window) :alist a))))
                 (display-buffer buf '((display-buffer-in-tab) (tab-name . "scratch-notes")))
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: new tab \"scratch-notes\"")))
-            ;; 3. display-buffer-in-tab with closed history tab-name -> Caller: new tab "archive"
+                        :to-equal "Caller intent: new tab \"scratch-notes\"")))
+            ;; 3. display-buffer-in-tab with closed history tab-name -> Caller intent: new tab "archive"
             (let (seen-header)
               (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "notes"))
                         ((symbol-function 'dp-window-utility-dispatch-prompt)
@@ -1703,8 +1710,8 @@
                            (list :action 'window :window (selected-window) :alist a))))
                 (display-buffer buf '((display-buffer-in-tab) (tab-name . "archive")))
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: new tab \"archive\"")))
-            ;; 4. display-buffer-in-new-tab with tab-name -> Caller: new tab "fresh"
+                        :to-equal "Caller intent: new tab \"archive\"")))
+            ;; 4. display-buffer-in-new-tab with tab-name -> Caller intent: new tab "fresh"
             (let (seen-header)
               (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "notes"))
                         ((symbol-function 'dp-window-utility-dispatch-prompt)
@@ -1713,8 +1720,8 @@
                            (list :action 'window :window (selected-window) :alist a))))
                 (display-buffer buf '((display-buffer-in-new-tab) (tab-name . "fresh")))
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: new tab \"fresh\"")))
-            ;; 5. display-buffer-pop-up-frame with pop-up-frame-parameters name -> Caller: new frame "Scratch"
+                        :to-equal "Caller intent: new tab \"fresh\"")))
+            ;; 5. display-buffer-pop-up-frame with pop-up-frame-parameters name -> Caller intent: new frame "Scratch"
             (let (seen-header)
               (cl-letf (((symbol-function 'frame-list) (lambda () (list f1 f2)))
                         ((symbol-function 'frame-live-p)
@@ -1738,7 +1745,7 @@
                 (display-buffer buf '((display-buffer-pop-up-frame)
                                       (pop-up-frame-parameters . ((name . "Scratch")))))
                 (expect (plist-get seen-header :caller-intent)
-                        :to-equal "Caller: new frame \"Scratch\""))))
+                        :to-equal "Caller intent: new frame \"Scratch\""))))
         (dp-action-mode -1)
         (kill-buffer buf)
         (kill-buffer other))))
@@ -1804,7 +1811,7 @@
                 (expect (plist-get (nthcdr 6 docs-entry) :reuse) :to-be t)
                 (expect (plist-get plan :preselect) :to-be nil)
                 (expect (plist-get plan :prompt)
-                        :to-equal "Select or create tab (caller: new tab \"docs\", ignore current tab): ")
+                        :to-equal "Select or create tab (caller: \"*m4-collide-buf*\" [fundamental-mode]; new tab \"docs\", ignore current tab): ")
                 (expect (plist-get plan :caller-phrase) :to-equal "new tab \"docs\""))))
         (kill-buffer buf))))
 
@@ -2324,6 +2331,165 @@
           (dp-tab-bar-read-tab-name nil "a")
           (expect sort-calls :to-be 1)
           (expect (mapcar #'car seen-table) :to-equal '("a" "c" "b")))))))
+
+(describe "disbuf-pivot Milestone 5b caller buffer info in tab and frame prompts"
+  (it "formats disbuf-pivot-tab-frame-buffer-info across caller tab/frame prompts and frame prompt's tab step, leaving outside-the-pivot prompts unchanged"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (tab-bar-show nil)
+           (tab-bar-mode nil)
+           (dp-tab-bar--history nil)
+           (f1 (selected-frame))
+           (f2 'fake-m5b-tf2)
+           (buf (get-buffer-create "*m5b-help*"))
+           (other (get-buffer-create "*m5b-other*"))
+           (orig-live (symbol-function 'frame-live-p))
+           (orig-vis (symbol-function 'frame-visible-p))
+           (orig-parent (symbol-function 'frame-parent))
+           (orig-param (symbol-function 'frame-parameter)))
+      (with-current-buffer buf (emacs-lisp-mode))
+      (set-window-buffer (selected-window) other)
+      (dp-action-mode +1)
+      (unwind-protect
+          (cl-letf (((symbol-function 'frame-list) (lambda () (list f1 f2)))
+                    ((symbol-function 'frame-live-p)
+                     (lambda (f) (or (memq f (list f1 f2)) (funcall orig-live f))))
+                    ((symbol-function 'frame-visible-p)
+                     (lambda (f) (if (eq f f2) t (funcall orig-vis f))))
+                    ((symbol-function 'frame-parent)
+                     (lambda (f) (if (eq f f2) nil (funcall orig-parent f))))
+                    ((symbol-function 'frame-parameter)
+                     (lambda (f p)
+                       (if (eq p 'name)
+                           (if (eq f f2) "Work" "Main")
+                         (and (framep f) (funcall orig-param f p)))))
+                    ((symbol-function 'select-frame-set-input-focus) #'ignore)
+                    ((symbol-function 'tab-bar-tabs)
+                     (lambda (&optional _f)
+                       '((current-tab (name . "main"))
+                         (tab (name . "docs") (ws (leaf (buffer "notes.org")))))))
+                    ((symbol-function 'tab-bar-select-tab) #'ignore)
+                    ((symbol-function 'tab-bar-new-tab) #'ignore)
+                    ((symbol-function 'tab-bar-rename-tab) #'ignore)
+                    ((symbol-function 'dp-window-utility-dispatch-prompt)
+                     (lambda (_b a &rest _)
+                       (list :action 'window :window (selected-window) :alist a))))
+            ;; 1. Caller display-buffer-in-tab (existing tab + ignore-current-tab)
+            (dolist (case
+                     '((t
+                        "Select or create tab (caller: \"*m5b-help*\" [emacs-lisp-mode]; existing tab \"docs\", ignore current tab): ")
+                       (nil
+                        "Select or create tab (caller: existing tab \"docs\", ignore current tab): ")
+                       ((name)
+                        "Select or create tab (caller: \"*m5b-help*\"; existing tab \"docs\", ignore current tab): ")
+                       ((mode)
+                        "Select or create tab (caller: [emacs-lisp-mode]; existing tab \"docs\", ignore current tab): ")
+                       ((name mode)
+                        "Select or create tab (caller: \"*m5b-help*\" [emacs-lisp-mode]; existing tab \"docs\", ignore current tab): ")
+                       (()
+                        "Select or create tab (caller: existing tab \"docs\", ignore current tab): ")))
+              (let ((dp-tab-frame-buffer-info (car case))
+                    (seen-prompt nil))
+                (cl-letf (((symbol-function 'completing-read)
+                           (lambda (prompt &rest _) (setq seen-prompt prompt) "docs")))
+                  (display-buffer buf '((display-buffer-in-tab)
+                                        (tab-name . "docs")
+                                        (ignore-current-tab . t)))
+                  (expect seen-prompt :to-equal (cadr case)))))
+
+            ;; 2. Caller display-buffer-in-new-tab (with and without tab-name)
+            (dolist (case
+                     '((t "Select or create tab (caller: \"*m5b-help*\" [emacs-lisp-mode]; new tab \"scratch\"): ")
+                       (nil "Select or create tab (caller: new tab \"scratch\"): ")
+                       ((name) "Select or create tab (caller: \"*m5b-help*\"; new tab \"scratch\"): ")
+                       ((mode) "Select or create tab (caller: [emacs-lisp-mode]; new tab \"scratch\"): ")))
+              (let ((dp-tab-frame-buffer-info (car case))
+                    (seen-prompt nil))
+                (cl-letf (((symbol-function 'completing-read)
+                           (lambda (prompt &rest _) (setq seen-prompt prompt) "docs")))
+                  (display-buffer buf '((display-buffer-in-new-tab)
+                                        (tab-name . "scratch")))
+                  (expect seen-prompt :to-equal (cadr case)))))
+            (let ((dp-tab-frame-buffer-info nil)
+                  (seen-prompt nil))
+              (cl-letf (((symbol-function 'completing-read)
+                         (lambda (prompt &rest _) (setq seen-prompt prompt) "docs")))
+                (display-buffer buf '((display-buffer-in-new-tab)))
+                (expect seen-prompt :to-equal "Select or create tab (caller: new tab): ")))
+
+            ;; 3. Caller display-buffer-use-some-frame and display-buffer-pop-up-frame
+            ;;    plus frame prompt's tab step collapsing cleanly
+            (dolist (case
+                     '((t
+                        "Select or create frame (caller: \"*m5b-help*\" [emacs-lisp-mode]; existing frame \"Work\"): "
+                        "Select or create tab (frame \"Work\"; caller: \"*m5b-help*\" [emacs-lisp-mode]): ")
+                       (nil
+                        "Select or create frame (caller: existing frame \"Work\"): "
+                        "Select or create tab (frame \"Work\"): ")
+                       ((name)
+                        "Select or create frame (caller: \"*m5b-help*\"; existing frame \"Work\"): "
+                        "Select or create tab (frame \"Work\"; caller: \"*m5b-help*\"): ")
+                       ((mode)
+                        "Select or create frame (caller: [emacs-lisp-mode]; existing frame \"Work\"): "
+                        "Select or create tab (frame \"Work\"; caller: [emacs-lisp-mode]): ")))
+              (let ((dp-tab-frame-buffer-info (nth 0 case))
+                    (seen-frame nil)
+                    (seen-tab nil))
+                (cl-letf (((symbol-function 'completing-read)
+                           (lambda (prompt &rest _)
+                             (if (string-match-p "create frame" prompt)
+                                 (progn (setq seen-frame prompt) "Work")
+                               (setq seen-tab prompt)
+                               "docs"))))
+                  (display-buffer buf '((display-buffer-use-some-frame)))
+                  (expect seen-frame :to-equal (nth 1 case))
+                  (expect seen-tab :to-equal (nth 2 case)))))
+            (let ((dp-tab-frame-buffer-info nil)
+                  (seen-frame nil))
+              (cl-letf (((symbol-function 'completing-read)
+                         (lambda (prompt &rest _)
+                           (if (string-match-p "create frame" prompt)
+                               (progn (setq seen-frame prompt) "Work")
+                             "docs"))))
+                (display-buffer buf '((display-buffer-pop-up-frame)))
+                (expect seen-frame :to-equal "Select or create frame (caller: new frame): ")))
+
+            ;; 4. Outside the pivot: dp-tab-bar-read-tab-name is unchanged by
+            ;;    disbuf-pivot-tab-frame-buffer-info and quotes (frame "Work")!
+            (dolist (opt '(t nil (name) (mode)))
+              (let ((dp-tab-frame-buffer-info opt)
+                    (dp-tab-prompt-scope nil)
+                    (seen-sel nil)
+                    (seen-frame nil))
+                (cl-letf (((symbol-function 'completing-read)
+                           (lambda (prompt &rest _)
+                             (if (string-match-p "frame" prompt)
+                                 (setq seen-frame prompt)
+                               (setq seen-sel prompt))
+                             "")))
+                  (dp-tab-bar-read-tab-name)
+                  (dp-tab-bar-read-tab-name nil nil f2)
+                  (expect seen-sel :to-equal "Select or create tab: ")
+                  (expect seen-frame :to-equal "Select or create tab (frame \"Work\"): "))))
+
+            ;; 5. Propertized frame/buffer names and improper option lists are handled safely
+            (expect (dp-tab-bar--default-prompt nil (propertize "Work" 'face 'bold))
+                    :to-equal "Select or create tab (frame \"Work\"): ")
+            (expect (dp-window-utility--format-caller-buffer-info
+                     (propertize "*prop-buf*" 'face 'bold))
+                    :to-equal "\"*prop-buf*\"")
+            (let ((dp-tab-frame-buffer-info t))
+              (expect (dp-action--format-tab-frame-buffer-info
+                       (propertize "*prop-buf*" 'face 'bold))
+                      :to-equal "\"*prop-buf*\""))
+            (let ((dp-tab-frame-buffer-info '(name . improper)))
+              (expect (dp-action--format-tab-frame-buffer-info buf) :to-be nil))
+            (let ((dp-header-info '(caller-buffer . improper)))
+              (expect (dp-window-utility--header-part-enabled-p 'caller-intent)
+                      :to-be t)))
+        (dp-action-mode -1)
+        (kill-buffer buf)
+        (kill-buffer other)))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("dp-" . "disbuf-pivot-"))

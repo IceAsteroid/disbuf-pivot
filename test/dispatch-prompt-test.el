@@ -167,17 +167,20 @@
 
 (describe "disbuf-pivot dispatch prompt menu rendering and header info"
   (it "controls header info with disbuf-pivot-header-info while always showing dispatch prompt default"
-    (let ((info '(:caller-intent "Caller (xref-jump): direction right"
+    (let ((info '(:caller-buffer "Caller buffer: \"*grep*\" [grep-mode]"
+                  :caller-intent "Caller intent (xref-jump): direction right"
                   :source-entries ("base action: dedicated")
                   :placement-path "frame \"F2\" > tab \"work\""
                   :window-facts ("selected window cannot display")))
           (default-str "[M-c] Use caller intent (direction right)"))
-      ;; t shows all four parts (with Path: and Fact: prefixes) + default
+      ;; t shows all five parts (with Caller buffer: above Caller intent:, Path:, Fact:) + default
       (let* ((dp-header-info t)
-             (text (mapconcat #'identity
-                              (dp-window-utility--format-header 80 info default-str)
-                              "\n")))
-        (expect text :to-match "Caller (xref-jump)")
+             (lines (dp-window-utility--format-header 80 info default-str))
+             (text (mapconcat #'identity lines "\n")))
+        (expect (nth 0 lines) :to-equal "Caller buffer: \"*grep*\" [grep-mode]")
+        (expect (nth 1 lines) :to-equal "Caller intent (xref-jump): direction right")
+        (expect text :to-match "Caller buffer: \"\\*grep\\*\" \\[grep-mode\\]")
+        (expect text :to-match "Caller intent (xref-jump)")
         (expect text :to-match "base action: dedicated")
         (expect text :to-match "Path: frame \"F2\" > tab \"work\"")
         (expect text :to-match "Fact: selected window cannot display")
@@ -187,16 +190,28 @@
              (text (mapconcat #'identity
                               (dp-window-utility--format-header 80 info default-str)
                               "\n")))
+        (expect text :not :to-match "Caller buffer:")
         (expect text :not :to-match "xref-jump")
         (expect text :not :to-match "base action")
         (expect text :not :to-match "Path:")
         (expect text :not :to-match "Fact:")
         (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
-      ;; subset list shows only requested parts + default
+      ;; subset '(caller-buffer) shows only Caller buffer: + default
+      (let* ((dp-header-info '(caller-buffer))
+             (lines (dp-window-utility--format-header 80 info default-str))
+             (text (mapconcat #'identity lines "\n")))
+        (expect (nth 0 lines) :to-equal "Caller buffer: \"*grep*\" [grep-mode]")
+        (expect text :not :to-match "xref-jump")
+        (expect text :not :to-match "base action")
+        (expect text :not :to-match "Path:")
+        (expect text :not :to-match "Fact:")
+        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
+      ;; subset list without caller-buffer hides Caller buffer: and Caller intent:
       (let* ((dp-header-info '(placement-path window-facts))
              (text (mapconcat #'identity
                               (dp-window-utility--format-header 80 info default-str)
                               "\n")))
+        (expect text :not :to-match "Caller buffer:")
         (expect text :not :to-match "xref-jump")
         (expect text :not :to-match "base action")
         (expect text :to-match "Path: frame \"F2\" > tab \"work\"")
@@ -209,7 +224,25 @@
              (pos (string-match "(None)" line)))
         (expect line :to-equal "Default: (None)")
         (expect pos :to-be-truthy)
-        (expect (get-text-property pos 'face line) :to-be 'shadow))))
+        (expect (get-text-property pos 'face line) :to-be 'shadow))
+      ;; Direct dp-window-utility-dispatch-prompt auto-populates Caller buffer:
+      (let* ((noninteractive nil)
+             (buf (get-buffer-create "*m5b-direct-cbuf*"))
+             (captured-menu nil))
+        (with-current-buffer buf
+          (emacs-lisp-mode))
+        (unwind-protect
+            (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                       (lambda (&rest _)
+                         (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                           (setq captured-menu
+                                 (with-current-buffer mb (buffer-string))))
+                         (kbd "M-b"))))
+              (let ((dp-header-info t))
+                (dp-window-utility-dispatch-prompt buf nil)
+                (expect captured-menu
+                        :to-match "\\`Caller buffer: \"\\*m5b-direct-cbuf\\*\" \\[emacs-lisp-mode\\]")))
+          (kill-buffer buf)))))
 
   (it "always renders Window settings with (None) when empty and formats Default roles/effects"
     (let* ((win (selected-window))

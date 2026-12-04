@@ -598,17 +598,39 @@ non-empty list of strings."
   (let ((opt (if (boundp 'dp-header-info) dp-header-info t)))
     (cond ((eq opt t) t)
           ((null opt) nil)
-          ((listp opt) (memq part opt))
+          ((proper-list-p opt) (memq part opt))
           (t t))))
+
+(defun dp-window-utility--format-caller-buffer-info (buffer)
+  "Return caller buffer info string `\"<name>\" [<major-mode>]' for BUFFER.
+Quotes the buffer name and keeps the exact `major-mode' symbol in
+literal square brackets.  Returns `nil' when BUFFER is `nil'."
+  (let ((buf (dp-window-utility--resolve-buffer buffer)))
+    (cond
+     ((and buf (buffer-live-p buf))
+      (let ((name (substring-no-properties (buffer-name buf)))
+            (mode (buffer-local-value 'major-mode buf)))
+        (if (and mode (symbolp mode))
+            (format "%S [%s]" name mode)
+          (format "%S" name))))
+     ((and (stringp buffer) (not (string-empty-p buffer)))
+      (format "%S" (substring-no-properties buffer))))))
 
 (defun dp-window-utility--format-header (width header-info default-desc)
   "Format the dispatch prompt menu header lines wrapped to WIDTH.
-HEADER-INFO is a plist with optional `:caller-intent', `:source-entries',
-`:placement-path', and `:window-facts'.  DEFAULT-DESC is the dispatch
-prompt default string; `Default:' is always shown regardless of
-`disbuf-pivot-header-info' (as `Default: (None)' when DEFAULT-DESC is
-nil or empty)."
+HEADER-INFO is a plist with optional `:caller-buffer', `:caller-intent',
+`:source-entries', `:placement-path', and `:window-facts'.  DEFAULT-DESC
+is the dispatch prompt default string; `Default:' is always shown
+regardless of `disbuf-pivot-header-info' (as `Default: (None)' when
+DEFAULT-DESC is nil or empty)."
   (let ((raw-lines nil))
+    (when (dp-window-utility--header-part-enabled-p 'caller-buffer)
+      (when-let* ((cbuf (plist-get header-info :caller-buffer)))
+        (when (and (stringp cbuf) (not (string-empty-p cbuf)))
+          (push (if (string-prefix-p "Caller buffer: " cbuf)
+                    cbuf
+                  (concat "Caller buffer: " cbuf))
+                raw-lines))))
     (when (dp-window-utility--header-part-enabled-p 'caller-intent)
       (when-let* ((caller (plist-get header-info :caller-intent)))
         (unless (string-empty-p caller)
@@ -1516,8 +1538,8 @@ Pressing `C-g' signals `quit' without running later functions.
 
 Supported keyword ARGS:
 - `:excluded-window' -- window excluded by `disbuf-pivot-other-window-prefix'.
-- `:header-info' -- plist with `:caller-intent', `:source-entries',
-  `:placement-path', and `:window-facts'.
+- `:header-info' -- plist with `:caller-buffer', `:caller-intent',
+  `:source-entries', `:placement-path', and `:window-facts'.
 - `:default' -- default cue string, `(:window WIN [:role STR])', or
   `(:action SYM [:effect STR])'.
 - `:caller-action' -- optional plist `(:label STR :action SYM
@@ -1529,7 +1551,15 @@ Supported keyword ARGS:
 - `:initial-feedback' -- optional echo-area feedback shown on entry."
   (unless (dp-window-utility-cannot-prompt-p)
     (let* ((excluded-window (plist-get args :excluded-window))
-           (header-info (plist-get args :header-info))
+           (header-info
+            (let ((info (plist-get args :header-info)))
+              (if (plist-get info :caller-buffer)
+                  info
+                (if-let* ((cbuf (dp-window-utility--format-caller-buffer-info
+                                 buffer)))
+                    (append (list :caller-buffer (concat "Caller buffer: " cbuf))
+                            info)
+                  info))))
            (default-spec (plist-get args :default))
            (caller-spec (plist-get args :caller-action))
            (sources (plist-get args :sources))

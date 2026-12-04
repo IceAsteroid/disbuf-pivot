@@ -5,8 +5,8 @@ Normative specification: `docs/DESIGN_RULESET.md`.
 
 ## Implementation milestones
 
-Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5 implemented,
-milestones 5b and 6 remaining.  Order of work (see
+Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5b
+implemented, milestone 6 remaining.  Order of work (see
 `docs/DESIGN_RULESET.md` section 11):
 
 1. [x] Core options/faces, per-buffer `displayable` / `eligible` /
@@ -103,7 +103,7 @@ milestones 5b and 6 remaining.  Order of work (see
    `disbuf-pivot-action-select`, and remove the Milestone 2
    compatibility bridge (`disbuf-pivot-window-utility-split-p` and
    legacy helpers) and stale docstrings in `disbuf-pivot-prefix.el`.
-5b. [ ] Widen `disbuf-pivot-reuse` (default `auto`) from `auto` / `ask`
+5b. [x] Widen `disbuf-pivot-reuse` (default `auto`) from `auto` / `ask`
    to also accept `(auto . CONDITIONS)` and `(ask . CONDITIONS)` (where
    `CONDITIONS` is a list of `buffer-match-p` conditions evaluated with
    the caller's ACTION as the third argument so `category` matches; when

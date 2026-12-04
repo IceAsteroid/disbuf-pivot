@@ -18,8 +18,10 @@
 (describe "disbuf-pivot core options and faces"
   (it "defines all Section 8 options with their specified defaults"
     (expect (default-value 'dp-reuse) :to-be 'auto)
+    (expect (default-value 'dp-same-window) :to-be 'auto)
     (expect (default-value 'dp-same-window-conflict) :to-be 'ask)
     (expect (default-value 'dp-header-info) :to-be t)
+    (expect (default-value 'dp-tab-frame-buffer-info) :to-be t)
     (expect (default-value 'dp-exclude-conditions) :to-be nil)
     (expect (default-value 'dp-action-select) :to-be 'auto)
     (expect (default-value 'dp-tab-prompt-scope) :to-be nil)
@@ -34,8 +36,10 @@
     (expect (default-value 'dp-menu-min-height) :to-be 5)
     ;; Validate Customize types and group hierarchy
     (dolist (sym '(dp-reuse
+                   dp-same-window
                    dp-same-window-conflict
                    dp-header-info
+                   dp-tab-frame-buffer-info
                    dp-exclude-conditions
                    dp-action-select
                    dp-tab-prompt-scope
@@ -47,6 +51,37 @@
       (let ((widget (widget-convert (get sym 'custom-type))))
         (expect (widget-apply widget :match (default-value sym))
                 :to-be-truthy)))
+    ;; Shared four-value Customize type for dp-reuse and dp-same-window
+    (dolist (sym '(dp-reuse dp-same-window))
+      (let ((widget (widget-convert (get sym 'custom-type))))
+        (expect (widget-apply widget :match 'auto) :to-be-truthy)
+        (expect (widget-apply widget :match 'ask) :to-be-truthy)
+        (expect (widget-apply widget :match '(auto)) :to-be-truthy)
+        (expect (widget-apply widget :match '(ask)) :to-be-truthy)
+        (expect (widget-apply widget :match '(auto "^\\*Help\\*$" (category . help)))
+                :to-be-truthy)
+        (expect (widget-apply widget :match '(ask (derived-mode . prog-mode) buffer-live-p))
+                :to-be-truthy)
+        (expect (widget-apply widget :match '(auto . "not-a-list")) :to-be nil)
+        (expect (widget-apply widget :match 'invalid) :to-be nil)))
+    ;; Five-part Customize type for dp-header-info
+    (let ((widget (widget-convert (get 'dp-header-info 'custom-type))))
+      (expect (widget-apply widget :match t) :to-be-truthy)
+      (expect (widget-apply widget :match nil) :to-be-truthy)
+      (expect (widget-apply widget :match '(caller-buffer)) :to-be-truthy)
+      (expect (widget-apply widget :match
+                            '(caller-buffer caller-intent source-entries
+                              placement-path window-facts))
+              :to-be-truthy)
+      (expect (widget-apply widget :match '(unknown-part)) :to-be nil))
+    ;; Customize type for dp-tab-frame-buffer-info
+    (let ((widget (widget-convert (get 'dp-tab-frame-buffer-info 'custom-type))))
+      (expect (widget-apply widget :match t) :to-be-truthy)
+      (expect (widget-apply widget :match nil) :to-be-truthy)
+      (expect (widget-apply widget :match '(name)) :to-be-truthy)
+      (expect (widget-apply widget :match '(mode)) :to-be-truthy)
+      (expect (widget-apply widget :match '(name mode)) :to-be-truthy)
+      (expect (widget-apply widget :match '(other)) :to-be nil))
     (let ((widget (widget-convert (get 'dp-tab-bar-show-extra-states 'custom-type))))
       (expect (widget-apply widget :match nil) :to-be-truthy)
       (expect (widget-apply widget :match t) :to-be-truthy)

@@ -180,6 +180,7 @@ disarm function."
                                 (dp-window-utility--in-async-context-p))))
               (funcall exitfun)
               (let* ((dp-prefix--in-progress t)
+                     (dp-action--in-run nil)
                      (dp-action--prefix-kind kind)
                      (dp-action--bypassed nil)
                      (dp-action--extra-action 'capture)
@@ -252,7 +253,7 @@ opens the dispatch prompt unless in a cannot-prompt context."
                              (dp-action--caller-primary-phrase alist)
                              caller-fns alist
                              '("selected window cannot display")
-                             nil nil nil t)))
+                             nil nil nil t buffer)))
                 (dp-action--prompt-and-display
                  buffer alist
                  :header-info header
@@ -283,7 +284,7 @@ opens the dispatch prompt unless in a cannot-prompt context."
                             (dp-action--caller-primary-phrase alist)
                             caller-fns alist
                             '("selected window cannot display")
-                            nil nil nil t))
+                            nil nil nil t buffer))
                    (res
                     (condition-case nil
                         (dp-action--prompt-and-display
@@ -332,7 +333,7 @@ windows eligible when redirected from a child frame)."
               (caller-fns (dp-action--functions dp-action--action))
               (header (dp-action--build-header-info
                        (dp-action--caller-primary-phrase alist)
-                       caller-fns alist facts nil nil nil t)))
+                       caller-fns alist facts nil nil nil t buffer)))
          (dp-action--prompt-and-display
           buffer alist
           :excluded-window excluded
@@ -385,13 +386,14 @@ from a child frame."
 (defun dp-same-window-prefix ()
   "Display the buffer of the next command in the same window.
 Displays directly in the selected window when it is displayable,
-including during `executing-kbd-macro' and `noninteractive'.  When the
-selected window is undisplayable, opens the dispatch prompt (or returns
-`nil' in a cannot-prompt context).  From a child frame, follows
-`frame-parent' up to the top-level frame and uses its most recently used
-displayable window, or opens the dispatch prompt on that frame when none
-is displayable.  `disbuf-pivot-prefix-mode' remaps `same-window-prefix'
-to this command."
+ignoring `disbuf-pivot-same-window' and including during
+`executing-kbd-macro' and `noninteractive'.  When the selected window is
+undisplayable, opens the dispatch prompt (or returns `nil' in a
+cannot-prompt context).  From a child frame, follows `frame-parent' up
+to the top-level frame and uses its most recently used displayable
+window, or opens the dispatch prompt on that frame when none is
+displayable.  `disbuf-pivot-prefix-mode' remaps `same-window-prefix' to
+this command."
   (interactive)
   (dp-prefix--override-next-command
    'same-window #'dp-prefix--handle-same-window "[same-window]")

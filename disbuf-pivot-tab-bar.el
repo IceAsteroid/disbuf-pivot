@@ -239,14 +239,16 @@ frame names get `<N>' appended starting at `<2>'."
   "Return the default tab prompt string for SCOPE and optional FRAME-NAME."
   (cond
    ((and (stringp frame-name) (not (string-empty-p frame-name)))
-    (format "Select or create tab (frame %s): " frame-name))
+    (format "Select or create tab (frame %S): "
+            (substring-no-properties frame-name)))
    ((null scope) "Select or create tab: ")
    ((eq scope t) "Select or create tab (all frames): ")
    ((eq scope 'visible) "Select or create tab (visible frames): ")
    ((eq scope 0) "Select or create tab (current terminal): ")
    ((or (framep scope) (frame-live-p scope))
-    (format "Select or create tab (frame %s): "
-            (or (frame-parameter scope 'name) "frame")))
+    (format "Select or create tab (frame %S): "
+            (substring-no-properties
+             (or (frame-parameter scope 'name) "frame"))))
    (t "Select or create tab: ")))
 
 (defun dp-tab-bar--frame-tabs (frame)
