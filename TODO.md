@@ -103,21 +103,25 @@ milestones 5b and 6 remaining.  Order of work (see
    `disbuf-pivot-action-select`, and remove the Milestone 2
    compatibility bridge (`disbuf-pivot-window-utility-split-p` and
    legacy helpers) and stale docstrings in `disbuf-pivot-prefix.el`.
-5b. [ ] Add `disbuf-pivot-same-window` (default `auto`) and widen
-   `disbuf-pivot-reuse` (default `auto`) to accept `auto`, `ask`,
-   `(auto . CONDITIONS)`, and `(ask . CONDITIONS)`, where `CONDITIONS`
-   is a list of `buffer-match-p` conditions evaluated with the caller's
-   ACTION as the third argument so `category` matches
-   (`disbuf-pivot-same-window` governs both explicit
-   `display-buffer-same-window` callers with `(same window)` dispatch
-   prompt default when prompting and the regulated
-   `display-buffer-same-window` step in `disbuf-pivot-action-functions`
-   with `(selected window)` dispatch prompt default when prompting;
+5b. [ ] Widen `disbuf-pivot-reuse` (default `auto`) from `auto` / `ask`
+   to also accept `(auto . CONDITIONS)` and `(ask . CONDITIONS)` (where
+   `CONDITIONS` is a list of `buffer-match-p` conditions evaluated with
+   the caller's ACTION as the third argument so `category` matches; when
+   asking, the dispatch prompt default is the preferred reusable window
+   `(reuse)`, or `"Reuse in frame \"NAME\""` on another frame; does not
+   apply to package prefix commands).  Add `disbuf-pivot-same-window`
+   (default `auto`) accepting the same four values (`auto`, `ask`,
+   `(auto . CONDITIONS)`, `(ask . CONDITIONS)`), governing both explicit
+   `display-buffer-same-window` callers (when asking, the dispatch
+   prompt default is the selected window `(same window)`) and the
+   regulated `display-buffer-same-window` step in
+   `disbuf-pivot-action-functions` (when asking, the dispatch prompt
+   default is the selected window `(selected window)`), while
    `disbuf-pivot-same-window-prefix` remains unprompted when the
-   selected window is displayable, and
+   selected window is displayable and
    `disbuf-pivot-same-window-conflict` continues to govern same-window
-   conflicts).  Add `caller-buffer` as the
-   first part of `disbuf-pivot-header-info` (included under default `t`,
+   conflicts.  Add `caller-buffer` as the first part of
+   `disbuf-pivot-header-info` (included under default `t`,
    hidden under `nil`, selectable in the Customize `set`), rendering
    `Caller buffer: "<name>" [<major-mode>]` above `Caller intent:`
    across all dispatch prompts, and rename the caller intent header

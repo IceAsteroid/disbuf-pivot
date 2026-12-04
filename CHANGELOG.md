@@ -196,6 +196,13 @@
 
 ### Internal Changes
 
+- Docs: align the `disbuf-pivot-reuse` and `disbuf-pivot-same-window`
+  descriptions in `docs/DESIGN_RULESET.md` and `TODO.md` so both options
+  follow the same structure (stating the shared four-value
+  `buffer-match-p` rule once, separating what is widened for
+  `disbuf-pivot-reuse` from what is added for
+  `disbuf-pivot-same-window`, and matching each option's dispatch prompt
+  default and exclusions).
 - Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
   `docs/DESIGN_RULESET.md`, and `TODO.md` for settled Milestone 5b
   rules.  Add the Core term `caller buffer info` alongside `caller
