@@ -87,17 +87,27 @@ entries below are this package's terms, grouped by concept.
   `display-buffer`, or after stepping past an inapplicable
   `display-buffer-no-window`).
 - **caller intent**, **effective intent**, **intent class**,
-  **effect**, **caller buffer info**, **caller intent info** — the
-  caller intent is what the caller's ACTION alone asks for.  The
-  effective intent is what the package's `display-buffer-alist` entry
-  determines a `display-buffer` call asks for, derived from the caller
-  intent (never action functions from other actions) by stepping past
-  inapplicable leading functions (such as a reuse function with no
-  match) and incorporating the relevant combined action alist entries,
-  `pop-up-frames`, and `display-buffer-reuse-frames` (see
-  `docs/DESIGN_RULESET.md` section 3).
-  The intent class classifies the effective intent into fixed place, tab
-  or frame, relative placement, strategy, no display, or no preference.
+  **fixed place**, **effect**, **caller buffer info**,
+  **caller intent info** — the caller intent is what the caller's ACTION
+  alone asks for.  The effective intent is what the package's
+  `display-buffer-alist` entry determines a `display-buffer` call asks
+  for, derived from the caller intent (never action functions from other
+  actions) by stepping past inapplicable leading functions (such as a
+  reuse function with no match) and incorporating the relevant combined
+  action alist entries, `pop-up-frames`, and
+  `display-buffer-reuse-frames` (see `docs/DESIGN_RULESET.md` section
+  3).  The intent class classifies the effective intent into six classes
+  (see `docs/DESIGN_RULESET.md` section 3): fixed place
+  (`display-buffer-in-side-window`, `display-buffer-in-atom-window`, or
+  `display-buffer-in-child-frame`), tab or frame (a tab or frame action,
+  or an empty caller's function list with `pop-up-frames`, `tab-name`,
+  or `tab-group`), relative placement (`display-buffer-in-direction`,
+  `display-buffer-below-selected`, or `display-buffer-at-bottom`),
+  strategy (action functions that select, reuse, or make a window, plus
+  an empty caller's function list with `inhibit-same-window`), no
+  display (`display-buffer-no-window` with non-nil `allow-no-window`),
+  and no preference (an empty caller's function list with none of those
+  entries).
   An effect is a user-facing phrase for a consequence other than the
   primary placement (a window setting, constraint, display outcome, or
   fallback placement), not a raw Lisp symbol or alist cell.  The caller
@@ -166,14 +176,17 @@ entries below are this package's terms, grouped by concept.
   `(current, reuse)` appended to a window label in the Windows group of
   the dispatch prompt menu (not drawn on the window's overlay).
 - **dispatch prompt key**, **dispatch action**, **split action**,
-  **dispatch action list** — a dispatch prompt key is any key the
-  dispatch prompt reads: a window label, dispatch action,
-  window-setting toggle, window-settings group toggle, or the bypass
-  key.  A dispatch action is a command key in the dispatch prompt menu
-  run instead of a window label; a split action splits a splittable
-  window and displays the buffer in the new window.  The dispatch
-  action list is the grouped set of actions (Split, Caller intent,
-  Other) shown in the dispatch action group.
+  **split-target selection**, **dispatch action list** — a dispatch
+  prompt key is any key the dispatch prompt reads: a window label,
+  dispatch action, window-setting toggle, window-settings group toggle,
+  or the bypass key.  A dispatch action is a command key in the dispatch
+  prompt menu run instead of a window label; a split action splits a
+  splittable window and displays the buffer in the new window.
+  Split-target selection is the follow-up key read after a split action
+  when more than one splittable window exists in the window label scope,
+  highlighting splittable windows so the user chooses which window to
+  split.  The dispatch action list is the grouped set of actions (Split,
+  Caller intent, Other) shown in the dispatch action group.
 - **dispatch prompt menu**, **dispatch prompt menu window**,
   **dispatch prompt menu header**, **header info**,
   **dispatch prompt menu group** — the dispatch prompt menu is the
@@ -285,9 +298,12 @@ entries below are this package's terms, grouped by concept.
 - **top-level frame**, **child frame** — a top-level frame has a nil
   `parent-frame` parameter; a child frame has a non-nil `parent-frame`
   parameter and is displayed within its parent frame.
-- **reusable tab** — a tab in one of the frames named by a non-nil
-  `reusable-frames` entry that already displays the buffer (found with
-  `tab-bar-get-buffer-tab`).
+- **reusable window**, **reusable tab** — a reusable window is a live
+  window in the frames searched by `display-buffer-reuse-window` or
+  `display-buffer-reuse-mode-window` that already displays the buffer
+  (or matches `reuse-indirect` or `mode`).  A reusable tab is a tab in
+  one of the frames named by a non-nil `reusable-frames` entry that
+  already displays the buffer (found with `tab-bar-get-buffer-tab`).
 - **transient menu**, **transient prefix command**,
   **transient suffix command**, **transient stay suffix**,
   **transient exit suffix** — Emacs `transient.el` terms.  Always use
@@ -328,10 +344,8 @@ prose.
   is **abort**.
 - intended choice — use **dispatch prompt default**,
   **tab prompt default**, or **frame prompt default**.
-- window prompt — use **dispatch prompt** in design docs (current
-  v0.1.0 source and `README.md` still have a separate window prompt).
-- dispatch hint — use **dispatch action list** in design docs (current
-  v0.1.0 source and `README.md` still show a hint).
+- window prompt — use **dispatch prompt**.
+- dispatch hint — use **dispatch action list**.
 - transient menu (for the dispatch prompt) — use **dispatch prompt
   menu**; the package reads keys synchronously inside the action
   function and does not call a transient prefix command.
@@ -341,8 +355,7 @@ prose.
   or **window-settings group toggle**.
 - bare "tab reader" or "frame reader" — use **tab prompt**,
   **plain tab reader**, **consult tab reader**, or **frame prompt**.
-- split rule — name `disbuf-pivot-window-utility-split-p` and its
-  options (not consulted by the redesigned core).
+- split rule — use **split action** (automatic splitting was removed).
 - no-prompt — use **no prompt**.
 - silent default — use **unprompted display**.
 - workspace — use **window**, or name the function that returns it.
@@ -372,6 +385,10 @@ prose.
   recurring mistakes and is not an exhaustive ban list.  After
   introducing a long Core term in a paragraph, use pronouns or
   demonstratives ("it", "that window") instead of a shortened alias.
+- Hyphenated attributive forms of Core terms (including intent classes)
+  are permitted before a noun (for example, "cannot-prompt context",
+  "no-preference call", or "fixed-place action function"); keep
+  "no prompt" unhyphenated (see Terms not used).
 - When no Emacs term or package term exists, use the Lisp symbol name,
   a common technical term, or plain descriptive prose.  Ask the
   maintainer before repeating an unlisted domain noun phrase or long

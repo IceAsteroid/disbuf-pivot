@@ -251,6 +251,47 @@
 
 ### Internal Changes
 
+- Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
+  `docs/DESIGN_RULESET.md`, `docs/DISPLAY_BUFFER_MATRIX.md`, and
+  `TODO.md` for settled Milestone 6 specifications and terminology.  In
+  `docs/DOCUMENTATION_CONVENTION.md`, define `fixed place` explicitly
+  and gloss all six intent classes under `intent class`, add
+  `split-target selection` under Core terms and `reusable window`
+  alongside `reusable tab` under Emacs terms, allow hyphenated
+  attributive forms of Core terms under Conventions, remove stale
+  v0.1.0 parentheticals on `window prompt` and `dispatch hint`, and
+  update `split rule` to point to `split action`.  In
+  `docs/DESIGN_RULESET.md` and unchecked Milestone 6 in `TODO.md`,
+  record the four settled Milestone 6 behavioral specifications (quoting
+  `"Reuse window \"<buf>\""` on `[M-c]` for same-frame ineligible
+  reusable windows when `disbuf-pivot-reuse` asks or
+  `inhibit-same-window` with an empty caller's function list finds a
+  reusable window, and removing the unreachable copy in
+  `dp-action--handle-previous-window`; marking `[M-c]` inactive with
+  `"selected window is dedicated"` for lone `display-buffer-same-window`
+  on a dedicated-to-self selected window when `disbuf-pivot-same-window`
+  resolves to `ask` while keeping `[KEY]`, `Default:`, and caller's
+  fallback chains active; returning `nil` (Respect, no prompt) without
+  consulting `disbuf-pivot-same-window` for explicit
+  `display-buffer-same-window` when `inhibit-same-window` is nil and the
+  selected window is a live non-dedicated side window while dedicated
+  side windows remain undisplayable; and matching Emacs 31.1's
+  `(or (not (window-dedicated-p win)) (eq buffer (window-buffer win)))`
+  predicate in `display-buffer-reuse-mode-window` rather than excluding
+  `window-side`) plus `test-consult` and CI coverage for
+  `disbuf-pivot-tab-bar-consult`.  Remove stale v0.1.0 transitional
+  notes in `docs/DESIGN_RULESET.md`, update
+  `docs/DISPLAY_BUFFER_MATRIX.md` (from `Caller (<category>): ...` to
+  `Caller intent (<category>): ...`, plus the
+  `display-buffer-same-window` Respect exception and
+  `display-buffer-reuse-mode-window` predicate note), fix the four Emacs
+  31.1 `window.el.gz` line offsets (`9180`, `8166`, `8612`, `7811`), and
+  clean up non-conforming wording across `docs/` (full variable names
+  for `display-buffer-overriding-action`, `display-buffer-base-action`,
+  and `display-buffer-fallback-action` outside the dispatch prompt menu,
+  `window layout`, unified `split-target selection`, expanded Core and
+  Emacs terms, `split function`, `candidate on another frame`, `called
+  directly as a display primitive`, and `tab or frame action` phrasing).
 - Test: add Milestone 5c Buttercup coverage in `test/core-test.el`,
   `test/dispatch-prompt-test.el`, `test/intent-rules-test.el`,
   `test/prefix-test.el`, and `test/tab-frame-test.el` for all 10 faces

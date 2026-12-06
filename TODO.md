@@ -169,17 +169,47 @@ implemented, Milestone 6 remaining.  Order of work (see
    `CONTRIBUTING.md`'s internal dependency directions and `README.md`'s
    face names, and add Buttercup test coverage across dispatch prompts,
    tab prompts, and frame prompts.
-6. [ ] Buttercup test coverage for `docs/DESIGN_RULESET.md` sections
-   2–10 (including Milestone 5b options, caller buffer info in dispatch
-   prompts, tab prompts, and frame prompts, quoted `(frame "NAME")`
-   scope suffixes, custom `disbuf-pivot-action-functions`, and
-   Milestone 5c window label annotations and faces); drop
-   `ace-window` (and `avy`) from `Package-Requires`, `Makefile`, and CI;
-   sync `README.md` (including one compact inline dispatch prompt visual
-   glance plus links to the diagrams in `docs/DESIGN_RULESET.md`),
-   `CONTRIBUTING.md`, `CHANGELOG.md`, and the remaining v0.1.0
-   transitional notes in `docs/DOCUMENTATION_CONVENTION.md` and
-   `docs/DESIGN_RULESET.md`.
+6. [ ] Implement settled Milestone 6 behavioral fixes — quote
+   `"Reuse window \"<buf>\""` on `[M-c]` for same-frame ineligible
+   reusable windows when `disbuf-pivot-reuse` asks or
+   `inhibit-same-window` with an empty caller's function list finds a
+   reusable window (and remove the unreachable copy in
+   `dp-action--handle-previous-window`), mark `[M-c]` inactive
+   (`disbuf-pivot-inactive-key`, echo-area rationale `"selected window
+   is dedicated"`) for lone `display-buffer-same-window` on a
+   dedicated-to-self selected window when `disbuf-pivot-same-window`
+   resolves to `ask` (keeping `[KEY]`, `Default:`, and caller's fallback
+   chains active), Respect (return `nil`, no prompt, without consulting
+   `disbuf-pivot-same-window`) explicit `display-buffer-same-window`
+   when `inhibit-same-window` is nil and the selected window is a live
+   non-dedicated side window (keeping dedicated side windows
+   undisplayable so they open the dispatch prompt), and match Emacs
+   31.1's `(or (not (window-dedicated-p win)) (eq buffer (window-buffer
+   win)))` predicate in `display-buffer-reuse-mode-window` rather than
+   excluding `window-side` (protecting dedicated side windows showing
+   another buffer while governing same-buffer or non-dedicated side
+   windows under `disbuf-pivot-reuse`); add Buttercup test coverage for
+   `docs/DESIGN_RULESET.md` sections 2–10 (including those four
+   behavioral fixes, Milestone 5b options, caller buffer info in
+   dispatch prompts, tab prompts, and frame prompts, quoted `(frame
+   "NAME")` scope suffixes, custom `disbuf-pivot-action-functions`,
+   Milestone 5c window label annotations and faces, interactive `M-0`
+   and `M-2`/`M-3`/`M-5`/`M-6` window-setting toggles,
+   `post-command-select-window` vs. `disbuf-pivot-action-select`,
+   remaining action functions and action alist entries,
+   `disbuf-pivot-tab-bar` options and commands, and failure after the
+   choice); extend `make check-consult` and CI to run the
+   `disbuf-pivot-tab-bar-consult` Buttercup specs (`test-consult`,
+   installing Eldev in CI's `consult` job, and testing
+   `dp-tab-bar-consult--state` `'return`,
+   `disbuf-pivot-tab-bar-consult-mode`,
+   `disbuf-pivot-tab-bar-consult-purge-child-frames`, and
+   `dp-tab-bar-consult--select-tab`); drop `ace-window` (and `avy`) from
+   `Package-Requires`, `Makefile`, and CI; sync `README.md` (including
+   one compact inline dispatch prompt visual glance plus links to the
+   diagrams in `docs/DESIGN_RULESET.md`), `CONTRIBUTING.md`, and
+   `CHANGELOG.md`, and apply remaining terminology cleanups across `.el`
+   and `test/` files.
 
 ## Deferred open decisions
 

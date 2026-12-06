@@ -23,8 +23,9 @@ Source: the Emacs 31.1 docstrings, the Elisp manual nodes
 - Decision -- the package treatment: `Regulate` or `Respect`.
 
 The Decision column applies when the listed function is the effective
-function in the caller's ACTION (including after a reuse-first function
-finds no matching window; see `docs/DESIGN_RULESET.md` section 3).
+caller's action function (including after the leading function in a
+reuse-first caller function list finds no matching window; see
+`docs/DESIGN_RULESET.md` section 3).
 
 ## 1. Reuse and selection
 
@@ -55,6 +56,11 @@ finds no matching window; see `docs/DESIGN_RULESET.md` section 3).
 window.  The tab meaning of `reusable-frames` differs: nil means do not
 search any frames.
 
+`display-buffer-same-window` is Regulate except when
+`inhibit-same-window` is nil and the selected window is a live
+non-dedicated side window, which is Respect (see
+`docs/DESIGN_RULESET.md` section 4).
+
 `display-buffer-full-frame` delegates to `display-buffer-reuse-window`,
 `display-buffer-same-window`, `display-buffer-pop-up-window`, and
 `display-buffer-use-some-window` in that order, so their entries apply.
@@ -64,13 +70,14 @@ entry is a preferred candidate, and without a usable entry, the first
 previous-buffer window is not visible to the user.
 
 `display-buffer-below-selected` and `display-buffer-at-bottom` are
-Regulate: they are relative placements; the prompt offers the caller's
-function as the "use caller intent" action.
+Regulate: they are relative placements; the dispatch prompt offers the
+caller's action function via `"Use caller intent"`.
 
 The tab or frame actions are Regulate: the tab prompt or frame prompt
-preselects an existing tab or frame; a new one starts without an
-existing preselect.  The child-frame action,
-`display-buffer-in-child-frame`, remains Respect.
+offers an existing tab or frame as the tab prompt default or frame
+prompt default when one matches; a new tab or frame starts without one.
+The child-frame action, `display-buffer-in-child-frame`, remains
+Respect.
 
 ## 2. Window fit and strategy
 
@@ -87,7 +94,7 @@ entry takes precedence.  `display-buffer-use-least-recent-window`
 chooses the least recently used window and falls back to
 `display-buffer-pop-up-window`.
 
-## 3. Placement and tab/frame alists
+## 3. Placement, tab, and frame alists
 
 | Function | `direction` | `window` | `frame-predicate` | `pop-up-frame-parameters` | `pop-up-frames` | `parent-frame` | `child-frame-parameters` | `side` | `slot` | `tab-name` | `tab-group` | `ignore-current-tab` | `allow-no-window` |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -103,9 +110,9 @@ chooses the least recently used window and falls back to
 | All other functions | - | - | - | - | - | - | - | - | - | - | - | - | - |
 
 `pop-up-frames` is a target selector, not an alist read by
-`display-buffer-pop-up-frame`.  The fallback action and the package's
-target detection use it to choose a frame strategy.  The reuse
-functions read it through `window--pop-up-frames` when
+`display-buffer-pop-up-frame`.  `display-buffer-fallback-action` and
+the package's target detection use it to choose a frame strategy.  The
+reuse functions read it through `window--pop-up-frames` when
 `reusable-frames` has no entry.
 
 ## 4. Shared entries
@@ -119,7 +126,7 @@ function's own logic:
 | `bump-use-time` | Bump the chosen window's use time; handled by `window--display-buffer`. |
 | `body-function` | Run after the buffer is displayed. |
 | `post-command-select-window` | Select or restore the window after the command. |
-| `category` | Tag only (no placement effect); matched by `buffer-match-p` and shown in caller intent info as `Caller (<category>): ...`. |
+| `category` | Tag only (no placement effect); matched by `buffer-match-p` and shown in caller intent info as `Caller intent (<category>): ...`. |
 | `inhibit-same-window` | Policy for functions that reuse or use an existing window; see table 1 and the package treatment below. |
 | `allow-no-window` | Only `display-buffer-no-window`; it permits the `fail` return. |
 
@@ -139,19 +146,22 @@ selected window's label explicitly overrides it.
 - **Alist reads verified in `window.el.gz` and `tab-bar.el.gz`**:
   `display-buffer-in-previous-window` does not read
   `inhibit-switch-frame` and dereferences a bound symbol in
-  `previous-window` (`window.el.gz:9159`);
+  `previous-window` (`window.el.gz:9180`);
   `display-buffer-use-some-window` does not read `reusable-frames`;
   `display-buffer-in-tab` does not read `inhibit-same-window`;
   `display-buffer-in-child-frame` reads `inhibit-switch-frame` and reads
   `parent-frame` inside `child-frame-parameters` rather than top-level
   (`window.el.gz:8807`); `display-buffer-reuse-mode-window` defaults to
-  the buffer's `major-mode` when `mode` is omitted (`window.el.gz:8621`).
+  the buffer's `major-mode` when `mode` is omitted (`window.el.gz:8621`)
+  and checks `(or (not (window-dedicated-p window)) (eq buffer
+  (window-buffer window)))` without excluding `window-side`
+  (`window.el.gz:8673-8674`).
 - **Non-list `ACTION` clearing (`window.el.gz:8176`)**:
   `display-buffer` clears any non-list `ACTION` (such as `t` or
   `'other-window`) to `nil` *before* calling `display-buffer-assq-regexp`
   and puts `(inhibit-same-window . t)` into `extra-action` (along with
   `(reusable-frames . FRAME)` for the optional third argument).
-- **Reuse-first built-in action (`window.el.gz:8439`)**:
+- **Reuse-first built-in action (`window.el.gz:8166`)**:
   `display-buffer--other-frame-action` (used by `display-buffer-other-frame`
   and `switch-to-buffer-other-frame`) is
   `((display-buffer-reuse-window display-buffer-pop-up-frame)
