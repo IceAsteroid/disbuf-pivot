@@ -10,16 +10,17 @@ behavior is in `docs/DESIGN_RULESET.md`.
 
 `disbuf-pivot.el` is the package main file and carries the only
 `Package-Requires`.  It holds the package's `display-buffer-alist`
-entry, its options, the tab and frame prompts, and the mode.
+entry, its options, the tab prompt and frame prompt, and the mode.
 
 `disbuf-pivot-window-utility.el` holds the window predicates, the
-cannot-prompt guards, the window-labeling overlays and split
-primitives, the synchronous dispatch prompt menu, and the post-command
+cannot-prompt context checks, the window label overlays and split
+functions, the synchronous dispatch prompt menu, and the post-command
 selection.
 
-`disbuf-pivot-prefix.el` holds the prefix commands and the global minor
-mode that remaps the built-in prefix commands.  The mode uses a keymap;
-it does not advise `display-buffer`.
+`disbuf-pivot-prefix.el` holds the package prefix commands and the
+global minor mode (`disbuf-pivot-prefix-mode`) that remaps the built-in
+prefix commands.  The mode uses a keymap; it does not advise
+`display-buffer`.
 
 `disbuf-pivot-tab-bar.el` holds the tab candidates, history, tab
 selection, and the plain tab reader.
@@ -58,13 +59,15 @@ disbuf-pivot-tab-bar-consult.el (dp-tab-bar-consult, optional)
 make check           # byte-compile CHECK_FILES, then eldev test
 make test            # eldev test only
 make checkdoc        # checkdoc each CHECK_FILES entry
-make check-consult   # compile and checkdoc the optional consult library
+make check-consult   # compile, checkdoc, and test disbuf-pivot-tab-bar-consult
+make test-consult    # run the disbuf-pivot-tab-bar-consult Buttercup tests
 ```
 
-- Dependencies are found under `ELPA`; `make check` currently needs
-  `ace-window` and `avy`, and `make check-consult` needs `consult` too.
+- Core checks (`make check` and `make checkdoc`) have no external
+  runtime dependency beyond Emacs 31.1 (`eldev` supplies `buttercup` for
+  tests); `make check-consult` and `make test-consult` look for
+  `consult` under `ELPA`.
 - `eldev` must be on `PATH`; the checks call it directly.
-- `make check-consult` does not run tests.
 - The test files are `core-test.el`, `dispatch-prompt-test.el`,
   `intent-rules-test.el`, `order-test.el`, `display-ask-test.el`,
   `prefix-test.el`, and `tab-frame-test.el`.
@@ -84,22 +87,22 @@ change.  Report what was verified and what was not.
   restores private buffers, and keystrokes can reach them.
 - Cite the file and line for a mechanism you read.  Mark a statement
   you have not checked as unverified.
-- The tests are under `test/`; the consult tab reader has no full
-  preview test.
+- The tests are under `test/` (including `disbuf-pivot-tab-bar-consult`
+  unit tests run by `make check-consult`); live interactive
+  `consult--read` preview has no full preview test.
 
 ## Dependency boundaries
 
-The display package does not require `emacs-utils` or `column-popup`;
-`emacs-utils` consumes the optional consult library.  `consult` is
-optional and only the consult library requires it.  The package's own
-window-labeling and split facility in `disbuf-pivot-window-utility.el`
-has no runtime reference to `ace-window`; `Package-Requires`,
-`Makefile`, and CI still carry `ace-window` (`avy` is required by
-`ace-window`) until the dependency cleanup milestone removes them.
+`disbuf-pivot` does not require `emacs-utils` or `column-popup`;
+`emacs-utils` consumes the optional `disbuf-pivot-tab-bar-consult`
+library.  `consult` is optional and only `disbuf-pivot-tab-bar-consult`
+requires it.  `Package-Requires` in `disbuf-pivot.el` is
+`((emacs "31.1"))`; `disbuf-pivot-window-utility.el` implements its own
+window label overlays and split functions without `ace-window` or `avy`.
 `tab-bar-mode` is needed for tab targets.
 
-Keep that direction.  The display repository is separate from
-`emacs-utils`; do not make one require the other.
+Keep that direction.  This repository is separate from `emacs-utils`; do
+not make one require the other.
 
 ## Commits and history
 

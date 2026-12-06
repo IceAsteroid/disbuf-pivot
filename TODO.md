@@ -5,9 +5,8 @@ Normative specification: `docs/DESIGN_RULESET.md`.
 
 ## Implementation milestones
 
-Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–5c
-implemented, Milestone 6 remaining.  Order of work (see
-`docs/DESIGN_RULESET.md` section 11):
+Design settled in `docs/DESIGN_RULESET.md`; Milestones 1–6
+implemented.  Order of work (see `docs/DESIGN_RULESET.md` section 11):
 
 1. [x] Core options/faces, per-buffer `displayable` / `eligible` /
    `splittable` predicates, cannot-prompt context guards, safe
@@ -169,7 +168,7 @@ implemented, Milestone 6 remaining.  Order of work (see
    `CONTRIBUTING.md`'s internal dependency directions and `README.md`'s
    face names, and add Buttercup test coverage across dispatch prompts,
    tab prompts, and frame prompts.
-6. [ ] Implement settled Milestone 6 behavioral fixes — quote
+6. [x] Implement settled Milestone 6 behavioral fixes — quote
    `"Reuse window \"<buf>\""` on `[M-c]` for same-frame ineligible
    reusable windows when `disbuf-pivot-reuse` asks or
    `inhibit-same-window` with an empty caller's function list finds a

@@ -12,9 +12,9 @@
 ;; Candidates in other frames, `(closed)' tab history candidates, and
 ;; `(new)' candidates are not previewed (moving onto them restores the
 ;; original tab without switching frames).  It deletes child frames
-;; before saving the window state, because PGTK deadlocks when that
-;; state contains invisible Corfu frames, and it preserves the
-;; minibuffer height while a preview selects a tab.  It requires
+;; before saving the window configuration, because PGTK deadlocks when
+;; that configuration contains invisible Corfu frames, and it preserves
+;; the minibuffer height while a preview selects a tab.  It requires
 ;; `consult'; the core `disbuf-pivot' package does not.  The tab-switch
 ;; commands and overrides are in `ia-tab-bar-modified-consult' in the
 ;; `emacs-utils' repository, which consumes this library.
@@ -28,11 +28,12 @@
 (defvar marginalia-annotators)
 
 (defun dp-tab-bar-consult-purge-child-frames ()
-  "Delete every child frame before a tab prompt saves the window state.
-`current-window-configuration' captures invisible Corfu frames.  Restoring
-that state during an active minibuffer blocks the PGTK display server.
-`disbuf-pivot-tab-bar-consult-read' calls this function first; code that
-saves a window configuration during a tab prompt can call it too."
+  "Delete every child frame before saving the window configuration.
+`current-window-configuration' captures invisible Corfu frames.
+Restoring that configuration during an active minibuffer blocks the PGTK
+display server.  `disbuf-pivot-tab-bar-consult-read' calls this function
+first; code that saves a window configuration during a tab prompt can
+call it too."
   (dolist (frame (frame-list))
     (when (frame-parent frame)
       (delete-frame frame))))
@@ -150,14 +151,17 @@ restore the previous value."
   :group 'dp-tab-bar
   (if dp-tab-bar-consult-mode
       (progn
-        (setq dp-tab-bar-consult--read-function
-              dp-tab-bar-read-function)
+        (unless (eq dp-tab-bar-read-function
+                    #'dp-tab-bar-consult-read-tab-name)
+          (setq dp-tab-bar-consult--read-function
+                dp-tab-bar-read-function))
         (setq dp-tab-bar-read-function
               #'dp-tab-bar-consult-read-tab-name))
     (when (eq dp-tab-bar-read-function
               #'dp-tab-bar-consult-read-tab-name)
       (setq dp-tab-bar-read-function
-            dp-tab-bar-consult--read-function))))
+            dp-tab-bar-consult--read-function))
+    (setq dp-tab-bar-consult--read-function nil)))
 
 (provide 'dp-tab-bar-consult)
 

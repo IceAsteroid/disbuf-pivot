@@ -3,13 +3,13 @@
 ;;; Commentary:
 ;; Buttercup tests covering `docs/DESIGN_RULESET.md' sections 3, 4, 9,
 ;; and 10: all 19 Emacs 31.1 `display-buffer-*' action functions,
-;; reuse-first chains, non-list ACTION and dynamic `pop-up-frames' /
+;; reuse-first caller function lists, non-list ACTION and dynamic `pop-up-frames' /
 ;; `display-buffer-reuse-frames', regulated `dp-action--run',
 ;; `window--display-buffer' TYPE propagation, `inhibit-same-window'
 ;; override and conflict, `display-buffer-full-frame', `reuse-indirect',
 ;; `mode' default and 4-tier priority, variable-symbol `previous-window',
 ;; cross-frame reuse default, header info and source-labeled entries,
-;; and Section 10 failure-after-choice recovery.
+;; and Section 10 failure after the choice recovery.
 
 ;;; Code:
 
@@ -142,7 +142,7 @@
         (kill-buffer buf)
         (kill-buffer other))))
 
-  (it "classifies reuse-first chains (other-frame, side fallback, below fallback, and standalone miss)"
+  (it "classifies reuse-first caller function lists (other-frame, side fallback, below fallback, and standalone miss)"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (w1 (selected-window))
@@ -1039,14 +1039,14 @@
                     combined-alist
                     '("selected window cannot display")
                     t)))
-      ;; Category tag, Section 9 fixed order, English a/an, and `; else ` fallbacks
+      ;; Category tag, Section 9 fixed order, English a/an, and `; else ' fallbacks
       (expect (plist-get header :caller-intent)
               :to-equal
               (concat "Caller intent (compile): direction right, dedicated, "
                       "window parameters, preserve width, a 20-line window, "
                       "an 80-column body, a new frame with an 80 by 24 body; "
                       "else child frame; else my-custom-fn"))
-      ;; Non-caller entry attributed accurately (overriding `(dedicated . nil)` does NOT steal caller `(dedicated . t)`)
+      ;; Non-caller entry attributed accurately (overriding `(dedicated . nil)' does NOT steal caller `(dedicated . t)')
       (expect (plist-get header :source-entries)
               :to-equal '("base action: inhibit same window"))
       (expect (plist-get header :window-facts)
@@ -1071,7 +1071,7 @@
       (expect (dp-action--window-setting-effect 'window-size '(100 . 40))
               :to-equal "a new frame 100 columns by 40 lines"))))
 
-(describe "disbuf-pivot Section 10 failure-after-choice recovery"
+(describe "disbuf-pivot Section 10 failure after the choice recovery"
   (it "re-prompts when a chosen window dies, a chosen frame dies, or a chosen tab vanishes"
     (delete-other-windows)
     (let* ((noninteractive nil)
@@ -1761,7 +1761,7 @@
                 (expect (display-buffer el-buf '((display-buffer-same-window)))
                         :to-be w1)
                 (expect (window-buffer w1) :to-be el-buf))
-              ;; Reuse-first chain ending in display-buffer-same-window preserves chain & (same window) default
+              ;; Reuse-first caller function list ending in display-buffer-same-window preserves caller's function list & (same window) default
               (set-window-buffer w1 other)
               (set-window-buffer w2 other)
               (setq seen-opts nil)
@@ -2254,7 +2254,7 @@
             (expect menu-text :to-match "\\[1\\] \\*mt\\.el\\* (current, reuse)")
             (expect menu-text :to-match "\\[2\\] \\*el\\* (reuse)")
 
-            ;; 3. Reuse-first chain (display-buffer-reuse-window display-buffer-reuse-mode-window):
+            ;; 3. Reuse-first caller function list (display-buffer-reuse-window display-buffer-reuse-mode-window):
             ;;    first misses, second matches w2 (default mode emacs-lisp-mode) -> w2 gets (reuse)
             (set-window-buffer w1 b-lisp)
             (set-window-buffer w2 b-el)
@@ -2426,6 +2426,790 @@
         (kill-buffer b-other2)
         (kill-buffer b-el)
         (kill-buffer b-target)))))
+
+(describe "disbuf-pivot Milestone 6 behavioral fixes and edge cases"
+  (it "quotes Reuse window \"<buf>\" on M-c for same-frame ineligible reusable windows and handles reuse death"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-cur (get-buffer-create "*m6-rw-cur*"))
+           (b-side (get-buffer-create "*m6-rw-side*"))
+           (side (display-buffer-in-side-window
+                  b-side '((side . right) (slot . 0)))))
+      (set-window-buffer w1 b-cur)
+      (select-window w1)
+      (dp-action-mode +1)
+      (unwind-protect
+          (progn
+            ;; 1. Explicit display-buffer-reuse-window with dp-reuse = 'ask
+            (let ((dp-reuse 'ask)
+                  (seen-menu nil)
+                  (msgs nil)
+                  (keys (list [?2] (kbd "M-c"))))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (unless seen-menu
+                             (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                               (with-current-buffer mbuf
+                                 (setq seen-menu (buffer-string)))))
+                           (pop keys))))
+                (expect (display-buffer b-side '((display-buffer-reuse-window)))
+                        :to-be side))
+              (expect seen-menu
+                      :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rw-side\\*\"")
+              (expect seen-menu
+                      :to-match "\\[M-c\\] Reuse window \"\\*m6-rw-side\\*\"")
+              (let* ((win-sec (string-match "^Windows" seen-menu))
+                     (s-pos (string-match "\\[2\\]" seen-menu win-sec)))
+                (expect (get-text-property (1+ s-pos) 'face seen-menu)
+                        :to-be 'dp-inactive-key)
+                (expect (get-text-property (string-match "(reuse)" seen-menu s-pos)
+                                           'face seen-menu)
+                        :to-be 'dp-annotation))
+              (expect (cl-some (lambda (m)
+                                 (string-match-p "window \\[2\\] is ineligible (side window)" m))
+                               msgs)
+                      :to-be-truthy))
+
+            ;; 2. No-preference regulated display-buffer-reuse-window with dp-reuse = 'ask
+            (let ((dp-reuse 'ask)
+                  (seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu
+                                     (buffer-substring-no-properties (point-min) (point-max)))))
+                           (kbd "M-c"))))
+                (expect (display-buffer b-side) :to-be side))
+              (expect seen-menu
+                      :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rw-side\\*\""))
+
+            ;; 3. Empty caller's function list with inhibit-same-window (ACTION t)
+            (let ((seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu
+                                     (buffer-substring-no-properties (point-min) (point-max)))))
+                           (kbd "M-c"))))
+                (expect (display-buffer b-side t) :to-be side))
+              (expect seen-menu
+                      :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rw-side\\*\"")
+              (expect seen-menu
+                      :to-match "\\[M-c\\] Reuse window \"\\*m6-rw-side\\*\""))
+
+            ;; 3b. (reuse-indirect . buffer) no-swap semantics on same-frame side window
+            ;;     and dedicated normal window, plus buffer names containing quotes/backslashes
+            (let* ((dp-reuse 'ask)
+                   (b-base (get-buffer-create "*m6-rw-base*"))
+                   (b-ind (make-indirect-buffer b-base "*m6-rw-ind*" t))
+                   (b-esc (get-buffer-create "m6\"q\\s"))
+                   (seen-menu nil))
+              (unwind-protect
+                  (progn
+                    (set-window-dedicated-p side nil)
+                    (set-window-buffer side b-ind)
+                    (set-window-dedicated-p side 'side)
+                    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (&rest _)
+                                 (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                                   (with-current-buffer mbuf
+                                     (setq seen-menu
+                                           (buffer-substring-no-properties (point-min) (point-max)))))
+                                 (kbd "M-c"))))
+                      (expect (display-buffer b-base '((display-buffer-reuse-window)
+                                                       (reuse-indirect . buffer)))
+                              :to-be side))
+                    (expect (window-buffer side) :to-be b-ind)
+                    (expect seen-menu
+                            :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rw-ind\\*\"")
+                    ;; Buffer name with quotes and backslash is properly escaped via %S
+                    (set-window-dedicated-p side nil)
+                    (set-window-buffer side b-esc)
+                    (set-window-dedicated-p side 'side)
+                    (setq seen-menu nil)
+                    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (&rest _)
+                                 (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                                   (with-current-buffer mbuf
+                                     (setq seen-menu
+                                           (buffer-substring-no-properties (point-min) (point-max)))))
+                                 (kbd "M-c"))))
+                      (expect (display-buffer b-esc '((display-buffer-reuse-window)))
+                              :to-be side))
+                    (expect seen-menu
+                            :to-match "Default: \\[M-c\\] Reuse window \"m6\\\\\"q\\\\\\\\s\"")
+                    ;; Normal window dedicated to indirect buffer is also ineligible -> Reuse window "<ind>"
+                    (let ((w2 (split-window w1 nil 'below)))
+                      (unwind-protect
+                          (progn
+                            (set-window-dedicated-p side nil)
+                            (set-window-buffer side b-side)
+                            (set-window-dedicated-p side 'side)
+                            (set-window-buffer w2 b-ind)
+                            (set-window-dedicated-p w2 t)
+                            (setq seen-menu nil)
+                            (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                                       (lambda (&rest _)
+                                         (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                                           (with-current-buffer mbuf
+                                             (setq seen-menu
+                                                   (buffer-substring-no-properties (point-min) (point-max)))))
+                                         (kbd "M-c"))))
+                              (expect (display-buffer b-base '((display-buffer-reuse-window)
+                                                               (reuse-indirect . buffer)))
+                                      :to-be w2))
+                            (expect (window-buffer w2) :to-be b-ind)
+                            (expect seen-menu
+                                    :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rw-ind\\*\""))
+                        (when (window-live-p w2)
+                          (set-window-dedicated-p w2 nil)
+                          (delete-window w2)))))
+                (when (window-live-p side)
+                  (set-window-dedicated-p side nil)
+                  (set-window-buffer side b-side)
+                  (set-window-dedicated-p side 'side))
+                (kill-buffer b-ind)
+                (kill-buffer b-base)
+                (kill-buffer b-esc)))
+
+            ;; 4. When the side window dies before M-c executes, re-prompt with inactive M-c
+            (let ((dp-reuse 'ask)
+                  (calls 0)
+                  (retry-opts nil)
+                  (msgs nil))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest opts)
+                           (setq calls (1+ calls))
+                           (if (= calls 1)
+                               (progn
+                                 (delete-window side)
+                                 (list :action 'reuse-other-frame :alist a))
+                             (setq retry-opts opts)
+                             (list :action 'window :window w1 :alist a)))))
+                (expect (display-buffer b-side '((display-buffer-reuse-window)))
+                        :to-be w1))
+              (expect calls :to-be 2)
+              (expect (plist-get retry-opts :caller-action) :to-be nil)
+              (expect (plist-get retry-opts :default) :to-be nil)
+              (expect (cl-some (lambda (m)
+                                 (string-match-p "reuse window is no longer live" m))
+                               msgs)
+                      :to-be-truthy)))
+        (dp-action-mode -1)
+        (when (window-live-p side) (delete-window side))
+        (kill-buffer b-cur)
+        (kill-buffer b-side))))
+
+  (it "marks M-c inactive for lone display-buffer-same-window on a dedicated-to-self window when asking, keeping fallback chains active"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-self (get-buffer-create "*m6-ded-self*")))
+      (set-window-buffer w1 b-self)
+      (set-window-dedicated-p w1 t)
+      (select-window w1)
+      (dp-action-mode +1)
+      (unwind-protect
+          (progn
+            ;; 1. dp-same-window = 'auto still displays directly without prompting
+            (let ((dp-same-window 'auto)
+                  (prompted 0))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (&rest _) (setq prompted (1+ prompted)) nil)))
+                (expect (display-buffer b-self '((display-buffer-same-window)))
+                        :to-be w1)
+                (expect prompted :to-be 0)))
+
+            ;; 2. dp-same-window = 'ask: [1] and Default: active, [M-c] inactive ("selected window is dedicated")
+            (dolist (policy (list 'ask '(ask "^\\*m6-ded-self\\*$")))
+              (let ((dp-same-window policy)
+                    (seen-menu nil)
+                    (msgs nil)
+                    (keys (list (kbd "M-c") [?1])))
+                (cl-letf (((symbol-function 'message)
+                           (lambda (fmt &rest args)
+                             (push (apply #'format fmt args) msgs)))
+                          ((symbol-function 'dp-window-utility--read-key-vector)
+                           (lambda (&rest _)
+                             (unless seen-menu
+                               (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                                 (with-current-buffer mbuf
+                                   (setq seen-menu (buffer-string)))))
+                             (pop keys))))
+                  (expect (display-buffer b-self '((display-buffer-same-window)))
+                          :to-be w1))
+                (expect seen-menu
+                        :to-match "Default: \\[1\\] \\*m6-ded-self\\* (same window)")
+                (let* ((def-pos (string-match "\\[1\\]" seen-menu))
+                       (act-sec (string-match "Caller intent\n" seen-menu))
+                       (mc-pos (string-match "\\[M-c\\]" seen-menu act-sec)))
+                  (expect (get-text-property (1+ def-pos) 'face seen-menu)
+                          :to-be 'dp-active-key)
+                  (expect (get-text-property (1+ mc-pos) 'face seen-menu)
+                          :to-be 'dp-inactive-key))
+                (expect (cl-some (lambda (m)
+                                   (string-match-p
+                                    "\\[M-c\\] Use caller intent is inactive (selected window is dedicated)"
+                                    m))
+                                 msgs)
+                        :to-be-truthy)))
+
+            ;; 3. With a caller's fallback chain, [M-c] remains active and runs fallback
+            (let ((dp-same-window 'ask)
+                  (seen-menu nil)
+                  (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu (buffer-string))))
+                           (kbd "M-c"))))
+                (setq res (display-buffer
+                           b-self
+                           '((display-buffer-same-window
+                              display-buffer-pop-up-window)))))
+              (let* ((act-sec (string-match "Caller intent\n" seen-menu))
+                     (mc-pos (string-match "\\[M-c\\]" seen-menu act-sec)))
+                (expect (get-text-property (1+ mc-pos) 'face seen-menu)
+                        :to-be 'dp-active-key))
+              (expect (window-live-p res) :to-be-truthy)
+              (expect res :not :to-be w1)
+              (expect (window-buffer res) :to-be b-self)
+              (delete-window res))
+
+            ;; 4. Soft dedication and terminal display-buffer-same-window after missed reuse-mode-window
+            (with-current-buffer b-self (text-mode))
+            (set-window-dedicated-p w1 'soft)
+            (let ((dp-same-window 'ask)
+                  (seen-opts nil))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest opts)
+                           (setq seen-opts opts)
+                           (list :action 'window :window w1 :alist a))))
+                (expect (display-buffer
+                         b-self
+                         '((display-buffer-reuse-mode-window
+                            display-buffer-same-window)
+                           (mode . prog-mode)))
+                        :to-be w1))
+              (expect (plist-get seen-opts :caller-action)
+                      :to-equal '(:label "Use caller intent"
+                                  :action nil
+                                  :inactive-reason "selected window is dedicated"))))
+        (dp-action-mode -1)
+        (set-window-dedicated-p w1 nil)
+        (kill-buffer b-self))))
+
+  (it "respects explicit display-buffer-same-window on a live non-dedicated side window without consulting disbuf-pivot-same-window"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-main (get-buffer-create "*m6-sw-main*"))
+           (b-side (get-buffer-create "*m6-sw-side*"))
+           (b-tgt (get-buffer-create "*m6-sw-tgt*"))
+           (side (display-buffer-in-side-window
+                  b-side '((side . right) (slot . 0)))))
+      (set-window-buffer w1 b-main)
+      (dp-action-mode +1)
+      (unwind-protect
+          (progn
+            ;; 1. Live non-dedicated side window, inhibit-same-window nil -> Respect even under dp-same-window = 'ask
+            (set-window-dedicated-p side nil)
+            (select-window side)
+            (dolist (policy (list 'ask
+                                  '(ask ".*")
+                                  (list 'ask (lambda (_b _a)
+                                               (error "disbuf-pivot-same-window must not be consulted")))
+                                  'auto))
+              (set-window-buffer side b-side)
+              (let ((dp-same-window policy)
+                    (prompted 0))
+                (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                           (lambda (&rest _) (setq prompted (1+ prompted)) nil)))
+                  ;; Direct handler returns nil (Respect)
+                  (let ((dp-action--action '((display-buffer-same-window))))
+                    (expect (dp-action--handle-same-window
+                             b-tgt nil '(display-buffer-same-window))
+                            :to-be nil))
+                  ;; End-to-end display-buffer displays in the side window without prompting
+                  (expect (display-buffer b-tgt '((display-buffer-same-window)))
+                          :to-be side)
+                  (expect (window-buffer side) :to-be b-tgt)
+                  (expect prompted :to-be 0))))
+
+            ;; 2. Reuse-first caller function list (reuse misses -> same-window) also respects non-dedicated side window
+            (set-window-buffer side b-side)
+            (let ((dp-same-window 'ask)
+                  (prompted 0))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (&rest _) (setq prompted (1+ prompted)) nil)))
+                (expect (display-buffer
+                         b-tgt '((display-buffer-reuse-window
+                                  display-buffer-same-window)))
+                        :to-be side)
+                (expect prompted :to-be 0)))
+
+            ;; 3. Dedicated side window (to another buffer OR to self, 'side or t) opens dispatch prompt
+            (dolist (pair (list (cons b-side 'side)
+                                (cons b-side t)
+                                (cons b-tgt 'side)
+                                (cons b-tgt t)))
+              (set-window-dedicated-p side nil)
+              (set-window-buffer side (car pair))
+              (set-window-dedicated-p side (cdr pair))
+              (select-window side)
+              (let ((dp-same-window 'auto)
+                    (seen-opts nil))
+                (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                           (lambda (_b a &rest opts)
+                             (setq seen-opts opts)
+                             (list :action 'window :window w1 :alist a))))
+                  (expect (display-buffer b-tgt '((display-buffer-same-window)))
+                          :to-be w1))
+                (expect (plist-get seen-opts :default) :to-be nil)
+                (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
+                        :to-equal '("selected window cannot display"))
+                (expect (plist-get (plist-get seen-opts :caller-action) :action)
+                        :to-be nil)))
+
+            ;; 4. Non-dedicated side window WITH inhibit-same-window enters conflict branch (does not Respect)
+            (set-window-dedicated-p side nil)
+            (set-window-buffer side b-side)
+            (select-window side)
+            (let ((dp-same-window-conflict 'same-window)
+                  (seen-opts nil)
+                  (msgs nil))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest opts)
+                           (setq seen-opts opts)
+                           (list :action 'window :window w1 :alist a))))
+                (expect (display-buffer b-tgt '((display-buffer-same-window)
+                                                (inhibit-same-window . t)))
+                        :to-be w1))
+              (expect (plist-get seen-opts :default) :to-be nil)
+              (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
+                      :to-equal '("selected window cannot display"))
+              (expect (cl-some (lambda (m) (string-match-p "same-window conflict" m)) msgs)
+                      :to-be-truthy))
+
+            ;; 5. No-preference call on non-dedicated side window still opens dispatch prompt
+            (set-window-buffer w1 b-main)
+            (set-window-buffer side b-side)
+            (select-window side)
+            (let ((dp-same-window 'auto)
+                  (prompted 0))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest _)
+                           (setq prompted (1+ prompted))
+                           (list :action 'window :window w1 :alist a))))
+                (expect (display-buffer b-tgt) :to-be w1)
+                (expect prompted :to-be 1))))
+        (dp-action-mode -1)
+        (when (window-live-p side)
+          (set-window-dedicated-p side nil)
+          (delete-window side))
+        (kill-buffer b-main)
+        (kill-buffer b-side)
+        (kill-buffer b-tgt))))
+
+  (it "matches Emacs 31.1 reuse-mode-window predicate on side windows and handles standalone miss and fallback chain"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-text (get-buffer-create "*m6-rm-text*"))
+           (b-el1 (get-buffer-create "*m6-rm-el1*"))
+           (b-el2 (get-buffer-create "*m6-rm-el2*"))
+           (side nil))
+      (with-current-buffer b-text (text-mode))
+      (with-current-buffer b-el1 (emacs-lisp-mode))
+      (with-current-buffer b-el2 (emacs-lisp-mode))
+      (set-window-buffer w1 b-text)
+      (setq side (display-buffer-in-side-window
+                  b-el1 '((side . right) (slot . 0))))
+      (select-window w1)
+      (dp-action-mode +1)
+      (unwind-protect
+          (progn
+            ;; 1. Dedicated side window ('side or t) showing another emacs-lisp buffer is protected (not matched)
+            (dolist (ded '(side t))
+              (set-window-dedicated-p side ded)
+              (expect (dp-action--find-reuse-mode-windows b-el2 nil) :to-be nil)
+              ;; Standalone miss opens dispatch prompt with inactive M-c and Fact: no window displays the buffer
+              (let ((seen-opts nil))
+                (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                           (lambda (_b a &rest opts)
+                             (setq seen-opts opts)
+                             (list :action 'window :window w1 :alist a))))
+                  (expect (display-buffer b-el2 '((display-buffer-reuse-mode-window)))
+                          :to-be w1))
+                (expect (plist-get seen-opts :default) :to-be nil)
+                (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
+                        :to-equal '("no window displays the buffer"))
+                (expect (plist-get (plist-get seen-opts :caller-action) :action)
+                        :to-be nil)
+                (set-window-buffer w1 b-text)))
+
+            ;; 2. Miss with fallback chain re-classifies to the next function
+            (set-window-dedicated-p side 'side)
+            (let ((seen-opts nil))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest opts)
+                           (setq seen-opts opts)
+                           (list :action 'window :window w1 :alist a))))
+                (expect (display-buffer
+                         b-el2 '((display-buffer-reuse-mode-window
+                                  display-buffer-below-selected)))
+                        :to-be w1))
+              (expect (plist-get (plist-get seen-opts :header-info) :caller-intent)
+                      :to-equal "Caller intent: reuse; else below the selected window")
+              (expect (plist-get (plist-get seen-opts :caller-action) :action)
+                      :to-be 'caller-intent)
+              (set-window-buffer w1 b-text))
+
+            ;; 3. Dedicated side window showing THIS buffer itself IS matched under dp-reuse
+            (set-window-dedicated-p side 'side)
+            (expect (car (dp-action--find-reuse-mode-windows b-el1 nil)) :to-be side)
+            (expect (car (dp-action--find-reuse-mode-windows "*m6-rm-el1*" nil)) :to-be side)
+            (let ((dp-reuse 'auto)
+                  (prompted 0))
+              (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (&rest _) (setq prompted (1+ prompted)) nil)))
+                (expect (display-buffer b-el1 '((display-buffer-reuse-mode-window)))
+                        :to-be side)
+                (expect prompted :to-be 0)))
+            (let ((dp-reuse 'ask)
+                  (seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu (buffer-string))))
+                           (kbd "M-c"))))
+                (expect (display-buffer b-el1 '((display-buffer-reuse-mode-window)))
+                        :to-be side))
+              (expect seen-menu
+                      :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rm-el1\\*\"")
+              (expect seen-menu :to-match "\\[2\\] \\*m6-rm-el1\\* (reuse)"))
+
+            ;; 4. Non-dedicated side window showing another emacs-lisp buffer IS matched under dp-reuse
+            (set-window-dedicated-p side nil)
+            (set-window-buffer side b-el1)
+            (let ((dp-reuse 'auto))
+              (expect (display-buffer b-el2 '((display-buffer-reuse-mode-window)))
+                      :to-be side)
+              (expect (window-buffer side) :to-be b-el2))
+            (set-window-buffer side b-el1)
+            (let ((dp-reuse 'ask)
+                  (seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu (buffer-string))))
+                           (kbd "M-c"))))
+                (expect (display-buffer b-el2 '((display-buffer-reuse-mode-window)))
+                        :to-be side))
+              (expect (window-buffer side) :to-be b-el2)
+              (expect seen-menu
+                      :to-match "Default: \\[M-c\\] Reuse window \"\\*m6-rm-el1\\*\"")
+              (expect seen-menu :to-match "\\[2\\] \\*m6-rm-el1\\* (reuse)"))
+
+            ;; 4b. Selected non-dedicated side window respects inhibit-same-window and 4-tier priority
+            (set-window-buffer side b-el1)
+            (select-window side)
+            (expect (dp-action--find-reuse-mode-windows b-el2 '((inhibit-same-window . t)))
+                    :to-be nil)
+            (expect (car (dp-action--find-reuse-mode-windows b-el2 nil))
+                    :to-be side)
+            (with-current-buffer b-el1 (prog-mode))
+            (with-current-buffer b-text (lisp-data-mode))
+            (expect (car (dp-action--find-reuse-mode-windows b-el2 '((mode . prog-mode))))
+                    :to-be side)
+            (with-current-buffer b-el1 (emacs-lisp-mode))
+            (with-current-buffer b-text (text-mode))
+            (select-window w1)
+
+            ;; 5. Cross-frame side window match uses Reuse in frame "NAME" when asking
+            (let ((orig-wf (symbol-function 'window-frame))
+                  (orig-fp (symbol-function 'frame-parameter))
+                  (fake-f2 'm6-rm-f2)
+                  (dp-reuse 'ask)
+                  (seen-opts nil))
+              (set-window-buffer side b-el1)
+              (cl-letf (((symbol-function 'window-frame)
+                         (lambda (&optional w)
+                           (if (eq w side) fake-f2 (funcall orig-wf w))))
+                        ((symbol-function 'frame-parameter)
+                         (lambda (f p)
+                           (if (eq f fake-f2)
+                               (and (eq p 'name) "F2")
+                             (funcall orig-fp f p))))
+                        ((symbol-function 'dp-window-utility--scope-windows)
+                         (lambda (&optional _) (list w1)))
+                        ((symbol-function 'window--maybe-raise-frame) #'ignore)
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest opts)
+                           (setq seen-opts opts)
+                           (list :action 'reuse-other-frame :alist a))))
+                (expect (display-buffer b-el2 '((display-buffer-reuse-mode-window)
+                                                (reusable-frames . t)))
+                        :to-be side))
+              (expect (window-buffer side) :to-be b-el2)
+              (expect (plist-get seen-opts :caller-action)
+                      :to-equal '(:label "Reuse in frame \"F2\""
+                                  :action reuse-other-frame))
+              (expect (plist-get seen-opts :default)
+                      :to-equal '(:action reuse-other-frame))))
+        (dp-action-mode -1)
+        (when (window-live-p side)
+          (set-window-dedicated-p side nil)
+          (delete-window side))
+        (kill-buffer b-text)
+        (kill-buffer b-el1)
+        (kill-buffer b-el2))))
+
+  (it "orders post-command-select-window against disbuf-pivot-action-select (auto, t, nil)"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'below))
+           (b-cur (get-buffer-create "*m6-pcs-cur*"))
+           (b-tgt (get-buffer-create "*m6-pcs-tgt*")))
+      (set-window-buffer w1 b-cur)
+      (set-window-buffer w2 b-cur)
+      (dp-action-mode +1)
+      (unwind-protect
+          (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                     (lambda (_b a &rest _)
+                       (list :action 'window :window w2 :alist a))))
+            ;; auto honors (post-command-select-window . t)
+            (select-window w1)
+            (let ((dp-action-select 'auto)
+                  (post-command-hook nil))
+              (display-buffer b-tgt '((display-buffer-pop-up-window)
+                                      (post-command-select-window . t)))
+              (run-hooks 'post-command-hook)
+              (expect (selected-window) :to-be w2))
+            ;; auto honors (post-command-select-window . nil) even under pop-to-buffer
+            (select-window w1)
+            (let ((dp-action-select 'auto)
+                  (post-command-hook nil))
+              (pop-to-buffer b-tgt '((display-buffer-pop-up-window)
+                                     (post-command-select-window . nil)))
+              (run-hooks 'post-command-hook)
+              (expect (selected-window) :to-be w1))
+            ;; t wins over (post-command-select-window . nil)
+            (select-window w1)
+            (let ((dp-action-select t)
+                  (post-command-hook nil))
+              (display-buffer b-tgt '((display-buffer-pop-up-window)
+                                      (post-command-select-window . nil)))
+              (run-hooks 'post-command-hook)
+              (expect (selected-window) :to-be w2))
+            ;; nil wins over (post-command-select-window . t)
+            (select-window w1)
+            (let ((dp-action-select nil)
+                  (post-command-hook nil))
+              (display-buffer b-tgt '((display-buffer-pop-up-window)
+                                      (post-command-select-window . t)))
+              (run-hooks 'post-command-hook)
+              (expect (selected-window) :to-be w1)))
+        (dp-action-mode -1)
+        (when (window-live-p w2) (delete-window w2))
+        (kill-buffer b-cur)
+        (kill-buffer b-tgt))))
+
+  (it "executes real M-c for least-recent, below-selected, at-bottom, in-direction (with window), and use-some-window, forwarding selection and shared entries"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'below))
+           (b-cur (get-buffer-create "*m6-fn-cur*"))
+           (b-tgt (get-buffer-create "*m6-fn-tgt*")))
+      (set-window-buffer w1 b-cur)
+      (set-window-buffer w2 b-cur)
+      (dp-action-mode +1)
+      (unwind-protect
+          (progn
+            ;; 1. display-buffer-use-least-recent-window: M-c avoids w1; picking [1] overrides internal inhibit-same-window
+            (select-window w1)
+            (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (_b a &rest _)
+                         (list :action 'caller-intent :alist a))))
+              (expect (display-buffer b-tgt '((display-buffer-use-least-recent-window)))
+                      :to-be w2))
+            (set-window-buffer w2 b-cur)
+            (select-window w1)
+            (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (_b a &rest _)
+                         (list :action 'window :window w1 :alist a))))
+              (expect (display-buffer b-tgt '((display-buffer-use-least-recent-window)))
+                      :to-be w1)
+              (expect (window-buffer w1) :to-be b-tgt))
+
+            ;; 2. Real unstubbed M-c execution for display-buffer-below-selected and display-buffer-at-bottom
+            (delete-other-windows)
+            (setq w1 (selected-window))
+            (set-window-buffer w1 b-cur)
+            (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (_b a &rest _)
+                         (list :action 'caller-intent :alist a))))
+              (let ((w-below (display-buffer
+                              b-tgt '((display-buffer-below-selected)
+                                      (window-min-height . 4)))))
+                (expect (window-live-p w-below) :to-be-truthy)
+                (expect w-below :not :to-be w1)
+                (expect (window-buffer w-below) :to-be b-tgt)
+                (expect (> (window-top-line w-below) (window-top-line w1)) :to-be-truthy)
+                (delete-window w-below))
+              (let ((w-bot (display-buffer b-tgt '((display-buffer-at-bottom)))))
+                (expect (window-live-p w-bot) :to-be-truthy)
+                (expect w-bot :not :to-be w1)
+                (expect (window-buffer w-bot) :to-be b-tgt)
+                (delete-window w-bot)))
+
+            ;; 3. Real unstubbed display-buffer-in-direction with explicit (window . TARGET)
+            (delete-other-windows)
+            (setq w1 (selected-window))
+            (setq w2 (split-window w1 nil 'below))
+            (set-window-buffer w1 b-cur)
+            (set-window-buffer w2 b-cur)
+            (select-window w1)
+            (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (_b a &rest _)
+                         (list :action 'caller-intent :alist a))))
+              (let ((w-dir (display-buffer
+                            b-tgt `((display-buffer-in-direction)
+                                    (direction . right)
+                                    (window . ,w2)))))
+                (expect (window-live-p w-dir) :to-be-truthy)
+                (expect (window-buffer w-dir) :to-be b-tgt)
+                (expect (= (window-top-line w-dir) (window-top-line w2)) :to-be-truthy)
+                (delete-window w-dir)))
+
+            ;; 4. display-buffer-use-some-window forwards some-window/lru-*/window-min-* on M-c,
+            ;;    ignores them when user manually chooses w1
+            (let ((seen-alist nil)
+                  (some-fn (lambda (_b _a) w2))
+                  (orig-use-some (symbol-function 'display-buffer-use-some-window)))
+              (cl-letf (((symbol-function 'display-buffer-use-some-window)
+                         (lambda (b a)
+                           (setq seen-alist a)
+                           (funcall orig-use-some b a)))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest _)
+                           (list :action 'caller-intent :alist a))))
+                (expect (display-buffer
+                         b-tgt `((display-buffer-use-some-window)
+                                 (some-window . ,some-fn)
+                                 (lru-frames . t)
+                                 (lru-time . 10)
+                                 (window-min-width . 20)
+                                 (window-min-height . 4)))
+                        :to-be w2)
+                (expect (alist-get 'some-window seen-alist) :to-be some-fn)
+                (expect (alist-get 'lru-frames seen-alist) :to-be t)
+                (expect (alist-get 'lru-time seen-alist) :to-be 10)
+                (expect (alist-get 'window-min-width seen-alist) :to-be 20)
+                (expect (alist-get 'window-min-height seen-alist) :to-be 4))
+              (setq seen-alist nil)
+              (set-window-buffer w1 b-cur)
+              (cl-letf (((symbol-function 'display-buffer-use-some-window)
+                         (lambda (_b a) (setq seen-alist a) w2))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest _)
+                           (list :action 'window :window w1 :alist a))))
+                (expect (display-buffer
+                         b-tgt `((display-buffer-use-some-window)
+                                 (some-window . ,some-fn)
+                                 (lru-frames . t)
+                                 (lru-time . 10)
+                                 (window-min-width . 20)
+                                 (window-min-height . 4)))
+                        :to-be w1)
+                (expect seen-alist :to-be nil)))
+
+            ;; 5. bump-use-time and body-function preserved across window-setting toggle;
+            ;;    body-function omitted from header info and called by window--display-buffer
+            (let ((body-called-with nil)
+                  (seen-disp-alist nil)
+                  (seen-header nil)
+                  (orig-wdb (symbol-function 'window--display-buffer))
+                  (keys (list (kbd "M-1") [?2])))
+              (set-window-buffer w1 b-cur)
+              (set-window-buffer w2 b-cur)
+              (cl-letf (((symbol-function 'window--display-buffer)
+                         (lambda (b w ty al)
+                           (setq seen-disp-alist al)
+                           (funcall orig-wdb b w ty al)))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (unless seen-header
+                             (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                               (with-current-buffer mbuf
+                                 (setq seen-header
+                                       (buffer-substring-no-properties (point-min) (point-max))))))
+                           (pop keys))))
+                (display-buffer
+                 b-tgt `((display-buffer-pop-up-window)
+                         (dedicated . t)
+                         (bump-use-time . t)
+                         (body-function . ,(lambda (win) (setq body-called-with win))))))
+              (expect seen-header :not :to-match "body-function")
+              (expect body-called-with :to-be w2)
+              (expect (assq 'dedicated seen-disp-alist) :to-equal '(dedicated . nil))
+              (expect (alist-get 'bump-use-time seen-disp-alist) :to-be t))
+
+            ;; 6. Dead 'split recovery in dp-action--prompt-and-display re-prompts cleanly
+            (let ((dead (split-window w2 nil 'below))
+                  (calls 0)
+                  (msgs nil))
+              (delete-window dead)
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest _)
+                           (setq calls (1+ calls))
+                           (if (= calls 1)
+                               (list :action 'split :window dead :alist a)
+                             (list :action 'window :window w1 :alist a)))))
+                (expect (display-buffer b-tgt '((display-buffer-pop-up-window)))
+                        :to-be w1))
+              (expect calls :to-be 2)
+              (expect (cl-some (lambda (m)
+                                 (string-match-p "chosen window is no longer live" m))
+                               msgs)
+                      :to-be-truthy))
+
+            ;; 7. Empty caller's function list with tab-name or tab-group routes to tab prompt
+            (let ((dp-action--action nil))
+              (expect (dp-action--target '((tab-name . "x"))) :to-be 'tab)
+              (expect (dp-action--target '((tab-group . "work"))) :to-be 'tab))
+            (dolist (entry '((tab-name . "x") (tab-group . "work")))
+              (let ((tab-called nil))
+                (cl-letf (((symbol-function 'dp-action-tab)
+                           (lambda (_b al)
+                             (setq tab-called al)
+                             (cons w2 'tab))))
+                  (expect (display-buffer b-tgt (list nil entry)) :to-be w2)
+                  (expect (assq (car entry) tab-called) :to-equal entry)))))
+        (dp-action-mode -1)
+        (delete-other-windows)
+        (kill-buffer b-cur)
+        (kill-buffer b-tgt)))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("dp-" . "disbuf-pivot-"))

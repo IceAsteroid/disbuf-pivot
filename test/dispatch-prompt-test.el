@@ -1,16 +1,16 @@
 ;;; dispatch-prompt-test.el --- Buttercup tests for Milestone 2 dispatch prompt  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Tests for Section 5 of `docs/DESIGN_RULESET.md': window-label key
+;; Tests for Section 5 of `docs/DESIGN_RULESET.md': window label key
 ;; generation and uniform fixed-width overflow, key precedence and
-;; collision resolution, window-label overlays, direct
+;; collision resolution, window label overlays, direct
 ;; `display-buffer-in-side-window' menu creation, header info and
 ;; dispatch prompt default, responsive 3/2/1 logical column wrapping,
 ;; other-window scrolling without changing `selected-window',
-;; small-frame echo-area fallback, split actions and split-target read,
-;; `M-0'..`M-6' window-setting toggles with `(KEY . nil)' shadowing,
-;; `C-g' abort, `"Bypass pivot"` (`M-b`), `"Leave undisplayed"` (`M-n`),
-;; and `"Use caller intent"` (`M-c`).
+;; small-frame echo-area fallback, split actions and split-target
+;; selection, `M-0'..`M-6' window-setting toggles with `(KEY . nil)'
+;; shadowing, `C-g' abort, "Bypass pivot" (`M-b'), "Leave undisplayed"
+;; (`M-n'), and "Use caller intent" (`M-c').
 
 ;;; Code:
 
@@ -19,7 +19,7 @@
 (require 'disbuf-pivot)
 (require 'dp-window-utility)
 
-(describe "disbuf-pivot window-label key generation"
+(describe "disbuf-pivot window label key generation"
   (it "generates decimal 1..9 and zero-padded 01..99 / 001..999 overflow"
     (expect (dp-window-utility--generate-window-labels 3)
             :to-equal '("1" "2" "3"))
@@ -574,7 +574,7 @@
                 ;; Original dedicated window remains dedicated to ded-buf
                 (expect (window-dedicated-p w1) :to-be-truthy)
                 (expect (window-buffer w1) :to-be ded-buf)))
-            ;; Case 2: >1 splittable windows (w1 + w-new) -> split-target read
+            ;; Case 2: >1 splittable windows (w1 + w-new) -> split-target selection
             ;; Press r (split right), try side window label (rejected), press 1 (dedicated w1 -> splittable!)
             (let* ((scope-now (dp-window-utility--scope-windows))
                    (side-idx (1+ (cl-position w-side scope-now)))
@@ -727,7 +727,7 @@
         (when (window-live-p w2) (delete-window w2))
         (kill-buffer buf))))
 
-  (it "re-opens prompt on split failure, supports DEL back from split-target read, and propagates TYPE properly"
+  (it "re-opens prompt on split failure, supports DEL back from split-target selection, and propagates TYPE properly"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (w1 (selected-window))
@@ -739,7 +739,7 @@
       (select-window w1)
       (unwind-protect
           (progn
-            ;; DEL during split-target read returns to main prompt; then [1] displays with TYPE 'reuse
+            ;; DEL during split-target selection returns to main prompt; then [1] displays with TYPE 'reuse
             ;; (normal window does NOT become dedicated even with (dedicated . t), and inhibits same-window cleared)
             (let ((keys (list [?b] [?\177] [?1])))
               (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
@@ -822,7 +822,7 @@
         (kill-buffer comp)
         (kill-buffer target))))
 
-  (it "updates Windows group faces and preserves echo-area rejection feedback during split-target read"
+  (it "updates Windows group faces and preserves echo-area rejection feedback during split-target selection"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (w1 (selected-window))
@@ -1128,7 +1128,7 @@
               (let ((res (dp-window-utility-dispatch-prompt buf nil)))
                 (expect (plist-get res :action) :to-be 'window)
                 (expect (plist-get res :window) :to-be w2)))
-            ;; GUI C-M-g (?\M-\C-g) aborts cleanly in main prompt and split-target read
+            ;; GUI C-M-g (?\M-\C-g) aborts cleanly in main prompt and split-target selection
             (let ((unread-command-events (list ?\M-\C-g))
                   (quitted nil))
               (condition-case nil
@@ -1153,7 +1153,7 @@
         (when (window-live-p w2) (delete-window w2))
         (kill-buffer buf))))
 
-  (it "keeps window-start line-aligned on toggle refresh, resets/restores scroll around split-target read, and isolates menu buffer settings"
+  (it "keeps window-start line-aligned on toggle refresh, resets/restores scroll around split-target selection, and isolates menu buffer settings"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (w1 (selected-window))
@@ -1396,7 +1396,7 @@
         (expect (get-text-property (string-match "(current," joined) 'face joined)
                 :to-be 'dp-annotation)))
 
-    ;; 2. Live dispatch prompt: overlays stay clean [KEY] only; Windows group
+    ;; 2. Live dispatch prompt: overlays remain clean [KEY] only; Windows group
     ;;    marks (current), (reuse), (current, reuse) across normal, side,
     ;;    dedicated, excluded, inhibit-same-window, and omits (side)/(dedicated)/(excluded)
     (delete-other-windows)
@@ -1564,7 +1564,7 @@
       (set-window-dedicated-p w1 t)
       (unwind-protect
           (progn
-            ;; (a) Split-target read: [1] is dedicated -> inactive in main, active in split,
+            ;; (a) Split-target selection: [1] is dedicated -> inactive in main, active in split,
             ;;     retains (current) in dp-annotation; overlays remain clean [KEY] only
             (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
                        (lambda (&rest _)
@@ -1625,6 +1625,207 @@
                 (tab-bar-mode (if orig-tbm 1 -1)))))
         (set-window-dedicated-p w1 nil)
         (when (window-live-p w2) (delete-window w2))
+        (kill-buffer b-cur)
+        (kill-buffer b-tgt)))))
+
+(describe "disbuf-pivot Milestone 6 interactive toggles and split failures"
+  (it "handles interactive M-0 toggle-all for 1 and >=2 entries without touching non-setting entries"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-cur (get-buffer-create "*m6-tog-cur*"))
+           (b-tgt (get-buffer-create "*m6-tog-tgt*"))
+           (body-fn (lambda (_w) nil)))
+      (set-window-buffer w1 b-cur)
+      (unwind-protect
+          (progn
+            ;; 1. Single entry: M-0 toggles on -> off -> on -> off, and [1] returns (dedicated . nil)
+            (let* ((alist (list (cons 'dedicated t)
+                                (cons 'bump-use-time t)
+                                (cons 'body-function body-fn)
+                                (cons 'post-command-select-window t)
+                                (cons 'inhibit-switch-frame t)))
+                   (orig-copy (copy-alist alist))
+                   (keys (list (kbd "M-0") (kbd "M-0") (kbd "M-0") [?1]))
+                   (menus nil)
+                   (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (push (buffer-substring-no-properties (point-min) (point-max))
+                                     menus)))
+                           (pop keys))))
+                (setq res (dp-window-utility-dispatch-prompt b-tgt alist)))
+              (setq menus (nreverse menus))
+              (expect (nth 0 menus) :to-match "\\[M-0\\] All (on)")
+              (expect (nth 0 menus) :to-match "\\[M-1\\] dedicated (on")
+              (expect (nth 1 menus) :to-match "\\[M-0\\] All (off)")
+              (expect (nth 1 menus) :to-match "\\[M-1\\] dedicated (off")
+              (expect (nth 2 menus) :to-match "\\[M-0\\] All (on)")
+              (expect (nth 3 menus) :to-match "\\[M-0\\] All (off)")
+              (expect (plist-get res :action) :to-be 'window)
+              (let ((eff (plist-get res :alist)))
+                (expect (assq 'dedicated eff) :to-equal '(dedicated . nil))
+                (expect (alist-get 'bump-use-time eff) :to-be t)
+                (expect (alist-get 'body-function eff) :to-be body-fn)
+                (expect (alist-get 'post-command-select-window eff) :to-be t)
+                (expect (alist-get 'inhibit-switch-frame eff) :to-be t))
+              (expect alist :to-equal orig-copy))
+
+            ;; 2. Multiple entries: M-1 -> mixed; M-0 -> all off; M-0 -> all on; M-0 -> all off
+            (let* ((alist (list (cons 'dedicated t)
+                                (cons 'window-parameters '((no-other-window . t)))
+                                (cons 'preserve-size '(t . nil))))
+                   (orig-copy (copy-alist alist))
+                   (keys (list (kbd "M-1") (kbd "M-0") (kbd "M-0") (kbd "M-0") [?1]))
+                   (menus nil)
+                   (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (push (buffer-substring-no-properties (point-min) (point-max))
+                                     menus)))
+                           (pop keys))))
+                (setq res (dp-window-utility-dispatch-prompt b-tgt alist)))
+              (setq menus (nreverse menus))
+              (expect (nth 0 menus) :to-match "\\[M-0\\] All (on)")
+              (expect (nth 1 menus) :to-match "\\[M-0\\] All (mixed)")
+              (expect (nth 1 menus) :to-match "\\[M-1\\] dedicated (off")
+              (expect (nth 1 menus) :to-match "\\[M-2\\] window-parameters (on")
+              (expect (nth 2 menus) :to-match "\\[M-0\\] All (off)")
+              (expect (nth 2 menus) :to-match "\\[M-2\\] window-parameters (off")
+              (expect (nth 2 menus) :to-match "\\[M-3\\] preserve-size (off")
+              (expect (nth 3 menus) :to-match "\\[M-0\\] All (on)")
+              (expect (nth 3 menus) :to-match "\\[M-1\\] dedicated (on")
+              (expect (nth 4 menus) :to-match "\\[M-0\\] All (off)")
+              (let ((eff (plist-get res :alist)))
+                (expect (assq 'dedicated eff) :to-equal '(dedicated . nil))
+                (expect (assq 'window-parameters eff) :to-equal '(window-parameters . nil))
+                (expect (assq 'preserve-size eff) :to-equal '(preserve-size . nil)))
+              (expect alist :to-equal orig-copy)))
+        (kill-buffer b-cur)
+        (kill-buffer b-tgt))))
+
+  (it "toggles M-2, M-3, M-5, and M-6 interactively, keeps positional digits without reuse, and omits body-function"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-cur (get-buffer-create "*m6-m26-cur*"))
+           (b-tgt (get-buffer-create "*m6-m26-tgt*")))
+      (set-window-buffer w1 b-cur)
+      (unwind-protect
+          (progn
+            ;; Press M-2, M-3, M-5, M-6 off, toggle M-3 back on, verify shadowing
+            (let* ((alist (list (cons 'window-parameters '((my-param . 1)))
+                                (cons 'preserve-size '(nil . t))
+                                (cons 'window-width 50)
+                                (cons 'window-size '(80 . 24))))
+                   (keys (list (kbd "M-2") (kbd "M-3") (kbd "M-5") (kbd "M-6")
+                               (kbd "M-3") [?1]))
+                   (last-menu nil)
+                   (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq last-menu
+                                     (buffer-substring-no-properties (point-min) (point-max)))))
+                           (pop keys))))
+                (setq res (dp-window-utility-dispatch-prompt b-tgt alist)))
+              (expect last-menu :to-match "\\[M-0\\] All (mixed)")
+              (expect last-menu :to-match "\\[M-2\\] window-parameters (off")
+              (expect last-menu :to-match "\\[M-3\\] preserve-size (on")
+              (expect last-menu :to-match "\\[M-5\\] window-width (off")
+              (expect last-menu :to-match "\\[M-6\\] window-size (off")
+              (expect last-menu :not :to-match "\\[M-1\\]")
+              (expect last-menu :not :to-match "\\[M-4\\]")
+              (let ((eff (plist-get res :alist)))
+                (expect (assq 'window-parameters eff) :to-equal '(window-parameters . nil))
+                (expect (assq 'preserve-size eff) :to-equal '(preserve-size . (nil . t)))
+                (expect (assq 'window-width eff) :to-equal '(window-width . nil))
+                (expect (assq 'window-size eff) :to-equal '(window-size . nil))))
+
+            ;; Only window-size present -> strictly M-0 and M-6 (no reuse of M-1)
+            (let* ((alist '((window-size . (90 . 30))))
+                   (keys (list (kbd "M-6") [?1]))
+                   (menus nil)
+                   (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (push (buffer-substring-no-properties (point-min) (point-max))
+                                     menus)))
+                           (pop keys))))
+                (setq res (dp-window-utility-dispatch-prompt b-tgt alist)))
+              (setq menus (nreverse menus))
+              (expect (nth 0 menus) :to-match "\\[M-0\\] All (on)")
+              (expect (nth 0 menus) :to-match "\\[M-6\\] window-size (on")
+              (expect (nth 0 menus) :not :to-match "\\[M-1\\]")
+              (expect (nth 1 menus) :to-match "\\[M-6\\] window-size (off")
+              (expect (assq 'window-size (plist-get res :alist))
+                      :to-equal '(window-size . nil)))
+
+            ;; body-function alone: Window settings shows (None), header info omits it, alist keeps it
+            (let* ((bf (lambda (_w) 'ran))
+                   (alist (list (cons 'body-function bf)))
+                   (seen-menu nil)
+                   (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mbuf (get-buffer dp-window-utility--menu-buffer-name)))
+                             (with-current-buffer mbuf
+                               (setq seen-menu
+                                     (buffer-substring-no-properties (point-min) (point-max)))))
+                           [?1])))
+                (setq res (dp-window-utility-dispatch-prompt b-tgt alist)))
+              (expect seen-menu :not :to-match "body-function")
+              (expect seen-menu :not :to-match "\\[M-0\\]")
+              (expect seen-menu :to-match "Window settings")
+              (expect seen-menu :to-match "(None)")
+              (expect (alist-get 'body-function (plist-get res :alist)) :to-be bf)))
+        (kill-buffer b-cur)
+        (kill-buffer b-tgt))))
+
+  (it "reopens the dispatch prompt when a split function returns nil or a dead window"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-cur (get-buffer-create "*m6-spl-cur*"))
+           (b-tgt (get-buffer-create "*m6-spl-tgt*"))
+           (dead (split-window w1 nil 'below)))
+      (delete-window dead)
+      (set-window-buffer w1 b-cur)
+      (unwind-protect
+          (dolist (bad-ret (list nil dead))
+            (let* ((dp-split-actions
+                    (list (list ?x (lambda () bad-ret) "Bad split")))
+                   (keys (list [?x] [?1]))
+                   (msgs nil)
+                   (menu-live-on-retry nil)
+                   (res nil))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when (= (length keys) 1)
+                             (setq menu-live-on-retry
+                                   (and (get-buffer-window
+                                         dp-window-utility--menu-buffer-name)
+                                        t)))
+                           (pop keys))))
+                (setq res (dp-window-utility-dispatch-prompt b-tgt nil)))
+              (expect (plist-get res :action) :to-be 'window)
+              (expect (plist-get res :window) :to-be w1)
+              (expect menu-live-on-retry :to-be t)
+              (expect (cl-some (lambda (m)
+                                 (string-match-p
+                                  "split did not return a live window" m))
+                               msgs)
+                      :to-be-truthy)))
         (kill-buffer b-cur)
         (kill-buffer b-tgt)))))
 

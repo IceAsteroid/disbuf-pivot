@@ -33,10 +33,10 @@
   (set-window-buffer w2 buffer)
   w2)
 (dp-action-mode +1)
-;; the popup manager's mode enabled after ours: its entry is consed above
+;; the pop-up window manager's mode enabled after ours: its entry is consed above
 (push (cons 'column-popup-display-control-p '(column-popup--stub-display))
       display-buffer-alist)
-(check "O1 the popup manager's entry is above the action's"
+(check "O1 the pop-up window manager's entry is above the action's"
        (and (eq (caar display-buffer-alist) 'column-popup-display-control-p)
             (eq (car (nth 1 display-buffer-alist))
                 'dp-action-control-p)))
@@ -45,7 +45,7 @@
     (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
                (lambda (&rest _) (setq calls (1+ calls)) nil)))
       (display-buffer (get-buffer-create "*cp-popup*"))
-      (check "O1 a popup buffer goes to column-popup's rule" cp-hits)
+      (check "O1 a pop-up buffer goes to column-popup's rule" cp-hits)
       (check "O1 the entry's function never ran" (= calls 0))))
   ;; the same rule declines for other buffers, so the entry is reached
   (let ((calls 0))

@@ -1,5 +1,5 @@
 ;;; -*- lexical-binding: t; -*-
-;; Behavioural checks for disbuf-pivot-action-mode and the prefix
+;; Behavioral checks for disbuf-pivot-action-mode and the package prefix
 ;; commands.  Run: make test
 (require 'disbuf-pivot)
 (require 'dp-prefix)

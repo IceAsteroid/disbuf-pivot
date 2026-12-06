@@ -6,11 +6,11 @@
 
 ;;; Commentary:
 ;; The window predicates (displayable, eligible, and splittable), the
-;; cannot-prompt context guards, the package's own window-labeling
-;; overlays and split primitives, the synchronous dispatch prompt menu
-;; (direct `display-buffer-in-side-window' rendering, responsive logical
-;; column wrapping, standard Emacs other-window scrolling without moving
-;; focus, small-frame echo-area fallback, split-target read, and
+;; cannot-prompt context checks, the package's own window label overlays
+;; and split functions, the synchronous dispatch prompt menu (direct
+;; `display-buffer-in-side-window' rendering, responsive logical column
+;; wrapping, standard Emacs other-window scrolling without moving focus,
+;; small-frame echo-area fallback, split-target selection, and
 ;; window-setting toggles with `(KEY . nil)' shadowing), and post-command
 ;; selection.
 
@@ -72,7 +72,7 @@ strings."
   '((?b split-window-below "Split below")
     (?r split-window-right "Split right")
     (?f dp-window-utility-split-fair "Split fair"))
-  "Alist of split dispatch actions for the dispatch prompt.
+  "Alist of split actions for the dispatch prompt.
 Each element has the form `(KEY FUNCTION DESCRIPTION)', where KEY is a
 character or modified key event, FUNCTION splits the selected window and
 returns the newly made window, and DESCRIPTION is shown in the dispatch
@@ -94,9 +94,9 @@ falls back to a compact echo-area prompt while keeping window labels."
   :group 'disbuf-pivot)
 
 (defcustom dp-menu-min-height 5
-  "Minimum height in lines for the dispatch prompt menu side window.
+  "Minimum height in lines for the dispatch prompt menu window.
 When the dispatch prompt menu is taller than available space and
-available height is at least this value, the menu window is scrollable.
+available height is at least this value, that window is scrollable.
 When available height is below this value, the dispatch prompt falls
 back to a compact echo-area prompt while keeping window labels."
   :type '(integer :match (lambda (_widget value)
@@ -127,7 +127,7 @@ candidate annotation, and window label annotations."
 ;; dependency on `disbuf-pivot.el' when checking `disbuf-pivot-header-info'.
 (defvar dp-header-info)
 
-;;; Window predicates and cannot-prompt guards
+;;; Window predicates and cannot-prompt context checks
 
 (defun dp-window-utility--resolve-buffer (buffer)
   "Return the buffer object designated by BUFFER, or `nil'."
@@ -176,7 +176,7 @@ EXCLUDED-WINDOW is the window excluded by
       "excluded by other-window-prefix"))))
 
 (defun dp-window-utility-splittable-p (window)
-  "Return non-nil if WINDOW is a splittable target for a split action.
+  "Return non-nil if WINDOW is a splittable window for a split action.
 WINDOW is splittable when it is live, is not a minibuffer window, is not
 a side window, and its frame does not have a non-nil `unsplittable'
 parameter.  A dedicated normal window is splittable."
@@ -446,10 +446,10 @@ without mutating BASE-ALIST."
         (append (nreverse shadows) base-alist)
       base-alist)))
 
-;;; Window-label overlays
+;;; Window label overlays
 
 (defun dp-window-utility--overlay-position (win)
-  "Return `(POS . PAD)' for placing a visible window-label overlay in WIN.
+  "Return `(POS . PAD)' for placing a visible window label overlay in WIN.
 Skips leading invisible text at `window-start' within the visible window
 range and offsets for horizontal scrolling (`window-hscroll') so the
 window label remains visible at the top-left of WIN."
@@ -489,7 +489,7 @@ window label remains visible at the top-left of WIN."
             (cons pos pad)))))))
 
 (defun dp-window-utility--create-overlays (window-entries &optional split-mode)
-  "Create window-label overlays for WINDOW-ENTRIES.
+  "Create window label overlays for WINDOW-ENTRIES.
 When SPLIT-MODE is non-nil, highlight splittable windows with
 `disbuf-pivot-active-key' and unsplittable windows with
 `disbuf-pivot-inactive-key'; otherwise highlight eligible windows."
@@ -916,7 +916,7 @@ lines, or `nil' if AVAIL-WIDTH is below
   "Build a concise echo-area prompt string for the dispatch prompt.
 WINDOW-ENTRIES, SPLIT-ENTRIES, CALLER-ENTRY, LEAVE-ENTRY, BYPASS-ENTRY,
 TOGGLES, and TOGGLE-ALL-KEY describe the available keys; PREFIX holds an
-active multi-key prefix, SPLIT-DESC names an active split-target read,
+active multi-key prefix, SPLIT-DESC names active split-target selection,
 SMALL-FRAME prefixes the small-frame fallback notice, and DEFAULT-DESC
 displays the dispatch prompt default when present."
   (cond
@@ -1063,11 +1063,11 @@ is the root window's height minus its minimum vertical size."
 
 (defun dp-window-utility--populate-menu-buffer
     (buf lines scrollable &optional scroll-hint)
-  "Write LINES into menu buffer BUF and configure its mode line.
-When SCROLLABLE is non-nil, show SCROLL-HINT (or the active
-`scroll-other-window' and `scroll-other-window-down' bindings via
-`substitute-command-keys') in the mode line; otherwise hide the mode
-line."
+  "Write LINES into the dispatch prompt menu's buffer BUF.
+Configures the buffer's mode line: when SCROLLABLE is non-nil, show
+SCROLL-HINT (or the active `scroll-other-window' and
+`scroll-other-window-down' bindings via `substitute-command-keys');
+otherwise hide the mode line."
   (with-current-buffer buf
     (let ((inhibit-read-only t))
       (erase-buffer)
@@ -1097,11 +1097,11 @@ line."
 (defun dp-window-utility--open-menu-window
     (menu-buf frame header-info default-desc groups
               &optional split-banner scroll-hint)
-  "Open the dispatch prompt menu side window for MENU-BUF on FRAME.
+  "Open the dispatch prompt menu window for MENU-BUF on FRAME.
 HEADER-INFO, DEFAULT-DESC, GROUPS, optional SPLIT-BANNER, and optional
 SCROLL-HINT supply the menu content.  Uses
 `display-buffer-in-side-window' directly (never `display-buffer').
-Returns the created menu window, or `nil' when FRAME is unsplittable,
+Returns the created window, or `nil' when FRAME is unsplittable,
 below `disbuf-pivot-menu-min-column-width' or
 `disbuf-pivot-menu-min-height', or when the side window cannot be
 created on FRAME without clobbering existing side windows."
@@ -1455,7 +1455,7 @@ WINDOW-ENTRIES and CALLER-ENTRY resolve `:window' and `:action' specs."
     (split-entry window-entries menu-win menu-buf
                  header-info default-desc groups split-groups
                  scroll-bindings scroll-hint)
-  "Read a splittable target window from WINDOW-ENTRIES for SPLIT-ENTRY.
+  "Read a splittable window from WINDOW-ENTRIES for SPLIT-ENTRY.
 Updates MENU-WIN and MENU-BUF with SPLIT-GROUPS during the read and
 restores GROUPS on exit (preserving HEADER-INFO, DEFAULT-DESC,
 SCROLL-BINDINGS, and SCROLL-HINT).  Returns the chosen splittable
@@ -1580,8 +1580,8 @@ Supported keyword ARGS:
 - `:excluded-window' -- window excluded by `disbuf-pivot-other-window-prefix'.
 - `:header-info' -- plist with `:caller-buffer', `:caller-intent',
   `:source-entries', `:placement-path', and `:window-facts'.
-- `:default' -- default cue string, `(:window WIN [:role STR])', or
-  `(:action SYM [:effect STR])'.
+- `:default' -- dispatch prompt default string, `(:window WIN [:role STR])',
+  or `(:action SYM [:effect STR])'.
 - `:caller-action' -- optional plist `(:label STR :action SYM
   [:inactive-reason STR])'; when `:action' is nil or omitted, `M-c' is
   shown with `disbuf-pivot-inactive-key' and reports the rationale in
@@ -1914,7 +1914,7 @@ Supported keyword ARGS:
                               ((= count 1)
                                (plist-get (car splittable) :window))
                               (t
-                               ;; Temporarily hide main overlays during split-target read.
+                               ;; Temporarily hide main overlays during split-target selection.
                                (dp-window-utility--delete-overlays overlays)
                                (setq overlays nil)
                                (let ((split-groups
@@ -1971,7 +1971,7 @@ Supported keyword ARGS:
                                   (dp-window-utility--create-overlays
                                    window-entries)))))
                         ((> count 1)
-                         ;; User pressed DEL to cancel split-target read.
+                         ;; User pressed DEL to cancel split-target selection.
                          (setq overlays
                                (dp-window-utility--create-overlays
                                 window-entries))))))

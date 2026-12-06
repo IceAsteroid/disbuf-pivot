@@ -31,7 +31,8 @@
 ;; Top-level frames never redirect to another window; from a child
 ;; frame, each package prefix command follows `frame-parent' up to the
 ;; top-level frame and restores the original child frame on abort
-;; (`C-g'), bypass (`M-b'), or a cannot-prompt nil return.
+;; (`C-g'), the bypass key (`M-b', nil choice), or a cannot-prompt nil
+;; return.
 ;; `disbuf-pivot-prefix-mode' remaps the built-in prefix commands
 ;; (`same-window-prefix', `other-window-prefix', `other-tab-prefix', and
 ;; `other-frame-prefix') to these commands via a keymap without advising

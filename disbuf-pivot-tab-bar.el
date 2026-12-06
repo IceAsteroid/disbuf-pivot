@@ -65,7 +65,7 @@ column appears automatically on candidates on other frames."
   :type '(choice (const :tag "State only" nil)
                  (const :tag "State, windows, group, and buffers" t)
                  (set :tag "Selected columns"
-                      (const :tag "State (index and markers)" state)
+                      (const :tag "State (index and annotations)" state)
                       (const :tag "Frame" frame)
                       (const :tag "Window count" windows)
                       (const :tag "Group" group)

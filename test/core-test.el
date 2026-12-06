@@ -38,6 +38,7 @@
     (dolist (sym '(dp-reuse
                    dp-same-window
                    dp-same-window-conflict
+                   dp-action-functions
                    dp-header-info
                    dp-tab-frame-buffer-info
                    dp-exclude-conditions
@@ -51,6 +52,23 @@
       (let ((widget (widget-convert (get sym 'custom-type))))
         (expect (widget-apply widget :match (default-value sym))
                 :to-be-truthy)))
+    ;; Validate dp-action-functions variants and state column Customize tag
+    (let ((fn-widget (widget-convert (get 'dp-action-functions 'custom-type))))
+      (expect (widget-apply fn-widget :match 'display-buffer-same-window)
+              :to-be-truthy)
+      (expect (widget-apply fn-widget :match (lambda (_b _a) nil))
+              :to-be-truthy)
+      (expect (widget-apply fn-widget :match nil)
+              :to-be-truthy)
+      (expect (widget-apply fn-widget :match 123)
+              :to-be nil))
+    (expect (format "%S" (get 'dp-tab-bar-show-extra-states 'custom-type))
+            :to-match "State (index and annotations)")
+    ;; Downstream emacs-utils options preserve their defaults and boolean type
+    (dolist (sym '(dp-tab-bar-rename-include-active
+                   dp-tab-bar-rename-enable-history))
+      (expect (default-value sym) :to-be t)
+      (expect (get sym 'custom-type) :to-be 'boolean))
     ;; Shared four-value Customize type for dp-reuse and dp-same-window
     (dolist (sym '(dp-reuse dp-same-window))
       (let ((widget (widget-convert (get sym 'custom-type))))
@@ -557,7 +575,7 @@
       (let ((dp-tab-bar--in-progress t))
         (expect (dp-window-utility-cannot-prompt-p) :to-be-truthy))))
 
-  (it "returns nil from display, tab, frame, and window prompts in cannot-prompt contexts without walking the stack"
+  (it "returns nil from display, tab, frame, and dispatch prompts in cannot-prompt contexts without walking the stack"
     (let ((buf (get-buffer-create "*cannot-prompt*"))
           (orig-current-action (symbol-function 'dp-action--current-action))
           (orig-mapbacktrace (symbol-function 'mapbacktrace))
@@ -684,7 +702,7 @@
             (expect action-lookups :to-be 0))
         (kill-buffer buf))))
 
-  (it "guards recursive display during tab creation, frame creation, and window prompt"
+  (it "guards recursive display during tab creation, frame creation, and dispatch prompt"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (w1 (selected-window))
@@ -1125,6 +1143,72 @@
               (dp-action-mode -1)))
         (setcdr circular nil)
         (kill-buffer buf)))))
+
+(describe "disbuf-pivot Milestone 6 predicate reason priorities"
+  (it "orders overlapping ineligibility, unsplittable, and zero-splittable reasons strictly by Section 2 priority"
+    (delete-other-windows)
+    (let* ((w1 (selected-window))
+           (b-a (get-buffer-create "*m6-pri-a*"))
+           (b-b (get-buffer-create "*m6-pri-b*"))
+           (b-side (get-buffer-create "*m6-pri-side*"))
+           (side (display-buffer-in-side-window b-side '((side . right) (slot . 0))))
+           (dead (split-window w1 nil 'below)))
+      (set-window-buffer w1 b-a)
+      (unwind-protect
+          (progn
+            ;; Priority 1: dead window beats dedicated and excluded-window
+            (set-window-dedicated-p dead t)
+            (delete-window dead)
+            (expect (dp-window-utility-ineligible-reason dead b-b dead)
+                    :to-equal "window is no longer live")
+            (expect (dp-window-utility-unsplittable-reason dead)
+                    :to-equal "window is no longer live")
+            ;; Priority 3: side window beats dedicated-to-other and excluded-window
+            (set-window-dedicated-p side t)
+            (expect (dp-window-utility-ineligible-reason side b-b side)
+                    :to-equal "side window")
+            ;; Side window also beats unsplittable frame
+            (let ((orig-fp (symbol-function 'frame-parameter)))
+              (cl-letf (((symbol-function 'frame-parameter)
+                         (lambda (f p)
+                           (if (eq p 'unsplittable) t (funcall orig-fp f p)))))
+                (expect (dp-window-utility-unsplittable-reason side)
+                        :to-equal "side window")
+                (expect (dp-window-utility-unsplittable-reason w1)
+                        :to-equal "unsplittable frame")))
+            ;; Priority 4: dedicated normal window beats excluded-window (other-window-prefix)
+            (set-window-dedicated-p w1 t)
+            (expect (dp-window-utility-ineligible-reason w1 b-b w1)
+                    :to-equal "dedicated to *m6-pri-a*")
+            ;; Dedicated normal window with buffer = nil is undisplayable
+            (expect (dp-window-utility-ineligible-reason w1 nil w1)
+                    :to-equal "dedicated to *m6-pri-a*")
+            ;; Priority 5: normal window dedicated to buffer itself falls through to excluded-window
+            (expect (dp-window-utility-ineligible-reason w1 b-a w1)
+                    :to-equal "excluded by other-window-prefix")
+            (expect (dp-window-utility-ineligible-reason w1 b-a nil)
+                    :to-be nil)
+            ;; Zero-splittable scope reasons: unsplittable frame, no live windows, only side windows
+            (expect (dp-window-utility--no-splittable-reason (selected-frame) nil)
+                    :to-equal "no live windows")
+            (expect (dp-window-utility--no-splittable-reason
+                     (selected-frame) (list (list :window dead)))
+                    :to-equal "no live windows")
+            (expect (dp-window-utility--no-splittable-reason
+                     (selected-frame) (list (list :window side)))
+                    :to-equal "only side windows")
+            (let ((orig-fp (symbol-function 'frame-parameter)))
+              (cl-letf (((symbol-function 'frame-parameter)
+                         (lambda (f p)
+                           (if (eq p 'unsplittable) t (funcall orig-fp f p)))))
+                (expect (dp-window-utility--no-splittable-reason
+                         (selected-frame) (list (list :window side)))
+                        :to-equal "unsplittable frame"))))
+        (when (window-live-p w1) (set-window-dedicated-p w1 nil))
+        (when (window-live-p side) (delete-window side))
+        (kill-buffer b-a)
+        (kill-buffer b-b)
+        (kill-buffer b-side)))))
 
 (provide 'core-test)
 

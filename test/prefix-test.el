@@ -1,17 +1,17 @@
 ;;; prefix-test.el --- Buttercup tests for Milestone 5 package prefix commands  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Comprehensive tests for Milestone 5 (`docs/DESIGN_RULESET.md`
+;; Comprehensive tests for Milestone 5 (`docs/DESIGN_RULESET.md'
 ;; sections 4, 5, 6, 7, 9, and 10): dedicated one-shot
 ;; `display-buffer-overriding-action' wrapper, single
 ;; `window--display-buffer' ownership, header info with
-;; `"display-buffer-alist"` source labels, inactive `[M-c]`, single-call
-;; `M-b` bypass skipping `disbuf-pivot-action--display`, per-prefix
+;; "display-buffer-alist" source labels, inactive `[M-c]', single-call
+;; `M-b' nil choice skipping `disbuf-pivot-action--display', per-prefix
 ;; scope and preselection rules, frame candidate annotations,
-;; informational `(reuse)` across all pivot tab prompts, `C-g` and `M-b`
+;; informational `(reuse)' across all pivot tab prompts, `C-g' and `M-b'
 ;; restoration across tab prompts, frame prompts, and redirected child
-;; frames, child-frame `frame-parent` redirection without top-level
-;; redirection, `reusable-frames` header phrasing, and removal of the
+;; frames, child-frame `frame-parent' redirection without top-level
+;; redirection, `reusable-frames' header phrasing, and removal of the
 ;; legacy compatibility bridge.
 
 ;;; Code:
@@ -147,7 +147,7 @@
             (expect (mapcar #'funcall prefix-command-echo-keystrokes-functions)
                     :to-equal '("[other-tab]"))
 
-            ;; 3. Post-command-hook on own command, C-u, digit-argument, and mouse events stays armed!
+            ;; 3. Post-command-hook on own command, C-u, digit-argument, and mouse events remains armed!
             (run-hooks 'post-command-hook)
             (expect dp-prefix--active-exit :to-be-truthy)
             ;; Simulate universal-argument / digit-argument via prefix-command-preserve-state:
@@ -259,7 +259,7 @@
     (dp-prefix-test--disarm)
     (dp-action-mode -1))
 
-  (it "shows four-part header info summarizing caller's ACTION, labels another display-buffer-alist entry, omits reusable-frames, and keeps M-c inactive"
+  (it "shows five-part header info summarizing caller's ACTION, labels another display-buffer-alist entry, omits reusable-frames, and keeps M-c inactive"
     (delete-other-windows)
     (let* ((noninteractive nil)
            (w1 (selected-window))
@@ -1563,7 +1563,7 @@
                   (expect cur-frame :to-be top)
                   (expect (selected-window) :to-be w2))))
 
-            ;; 6. dp-action--caller-primary-phrase covers all caller ACTION shapes
+            ;; 6. dp-action--caller-primary-phrase covers all caller's ACTION shapes
             (let ((dp-action--action '((display-buffer-pop-up-frame)
                                        (pop-up-frame-parameters . ((name . "Scratch"))))))
               (expect (dp-action--caller-primary-phrase nil)

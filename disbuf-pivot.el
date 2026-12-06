@@ -3,7 +3,7 @@
 ;; Author: IceAsteroid
 ;; URL: https://github.com/IceAsteroid/disbuf-pivot
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "31.1") (ace-window "0"))
+;; Package-Requires: ((emacs "31.1"))
 ;; Keywords: convenience, windows
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -18,11 +18,12 @@
 ;; dynamic `pop-up-frames' / `display-buffer-reuse-frames'): fixed-place
 ;; and uncovered functions are respected (returning nil),
 ;; `display-buffer-no-window' with `allow-no-window' returns `fail', tab
-;; and frame intents run the tab or frame prompt, unprompted display
-;; rules display directly with exact `window--display-buffer' TYPE
-;; propagation, and all other regulated intents open the synchronous
-;; dispatch prompt with header info, window labels, explicit split
-;; actions, window-setting toggles, caller intent, and bypass pivot.
+;; and frame intents run the tab prompt or frame prompt, unprompted
+;; display rules display directly with exact `window--display-buffer'
+;; TYPE propagation, and all other regulated intents open the
+;; synchronous dispatch prompt with header info, window labels, explicit
+;; split actions, window-setting toggles, caller intent, and the bypass
+;; key.
 ;;
 ;; Priority is list order: enable `disbuf-pivot-action-mode' first and
 ;; any pop-up window manager (such as `column-popup' or `popper') second
@@ -55,8 +56,9 @@
 `auto' reuses the matching window without prompting.
 
 `ask' marks matching windows and shows the dispatch prompt with the
-preferred reusable window as the dispatch prompt default (or \"Reuse in
-frame \\\"NAME\\\"\" when it is on another frame).
+preferred reusable window as the dispatch prompt default (\"Reuse in
+frame \\\"NAME\\\"\" when it is on another frame, or \"Reuse window
+\\\"<buf>\\\"\" when it is on the selected frame yet ineligible).
 
 `(auto . CONDITIONS)' reuses without prompting when the buffer matches
 any condition in CONDITIONS, and shows the dispatch prompt otherwise.
@@ -111,7 +113,11 @@ CONDITIONS is a list of `buffer-match-p' conditions evaluated with the
 caller's ACTION as the third argument so `(category . SYMBOL)' matches.
 
 Applies when the selected window is displayable and
-`inhibit-same-window' is nil.  `disbuf-pivot-same-window-prefix' remains
+`inhibit-same-window' is nil.  For explicit `display-buffer-same-window'
+when `inhibit-same-window' is nil and the selected window is a live
+non-dedicated side window, the package returns `nil' (Respect) without
+consulting this option; dedicated side windows remain undisplayable and
+open the dispatch prompt.  `disbuf-pivot-same-window-prefix' remains
 unprompted when the selected window is displayable, and
 `disbuf-pivot-same-window-conflict' continues to govern same-window
 conflicts."
@@ -171,18 +177,18 @@ applies), regardless of this option."
 
 (defcustom dp-tab-frame-buffer-info t
   "Whether caller buffer info appears in tab prompts and frame prompts.
-Applies at the pivot (caller tab prompts, caller frame prompts, package
-prefix commands, and the frame prompt's tab step); has no effect on tab
-prompts outside the pivot.
+Applies at the pivot (tab prompts and frame prompts for tab or frame
+intents, package prefix commands, and the frame prompt's tab step); has
+no effect on tab prompts outside the pivot.
 
 `t' shows both the quoted buffer name and exact `major-mode' symbol in
-literal square brackets as `\"<name>\" [<major-mode>]'.
+literal square brackets as \"<name>\" [<major-mode>].
 
 `nil' hides caller buffer info in those prompts.
 
 A list containing any subset of `name' and `mode' shows only the listed
-parts (`(name)' shows `\"<name>\"', `(mode)' shows `[<major-mode>]', and
-`(name mode)' shows `\"<name>\" [<major-mode>]')."
+parts (`(name)' shows \"<name>\", `(mode)' shows [<major-mode>], and
+`(name mode)' shows \"<name>\" [<major-mode>])."
   :type '(choice (const :tag "Show buffer name and major mode" t)
                  (const :tag "Hide caller buffer info" nil)
                  (set :tag "Selected parts"
@@ -194,8 +200,8 @@ parts (`(name)' shows `\"<name>\"', `(mode)' shows `[<major-mode>]', and
   "List of `buffer-match-p' conditions for excluded buffers.
 A buffer matching any condition here is not regulated by the package's
 `display-buffer-alist' entry: `disbuf-pivot-action-control-p' returns
-`nil' so later `display-buffer-alist' entries and Emacs display actions
-handle it instead.
+`nil' so later `display-buffer-alist' entries and later functions in
+Emacs's combined function list handle it instead.
 
 Each element is any condition accepted by `buffer-match-p', including a
 regexp, `(derived-mode . MODE)', `(major-mode . MODE)',
@@ -239,8 +245,8 @@ decides the display.  Only `display-buffer-reuse-window' and
 handlers (honoring `disbuf-pivot-reuse', `disbuf-pivot-same-window', and
 the per-buffer displayable predicate regardless of list order);
 `disbuf-pivot-action-choose-window' opens the dispatch prompt; any other
-added action function runs directly via `funcall' as an unintercepted
-display primitive.
+added action function is called directly as a display primitive via
+`funcall'.
 
 Pressing the bypass key (`M-b') inside a regulated handler or
 `disbuf-pivot-action-choose-window' exits the entire list and returns
@@ -296,7 +302,7 @@ returns `nil' to `display-buffer'."
           dp-action--relative-functions
           dp-action--strategy-functions
           '(display-buffer-no-window))
-  "All 19 Emacs 31.1 `display-buffer-*' action functions covered by the spec.")
+  "All 19 Emacs 31.1 action functions covered by `docs/DESIGN_RULESET.md'.")
 
 (defvar dp-action--action nil
   "The ACTION argument of the `display-buffer' call being decided.
@@ -329,7 +335,7 @@ same `display-buffer' call clears it and returns `nil' without opening a
 second pivot prompt.")
 
 (defvar dp-action--prefix-kind nil
-  "Kind of active package prefix command, or `nil' outside prefix commands.
+  "Kind of active package prefix command, or `nil' outside one.
 One of `same-window', `other-window', `other-tab', `other-frame', or
 `nil'.")
 
@@ -338,11 +344,11 @@ One of `same-window', `other-window', `other-tab', `other-frame', or
 
 (defvar dp-action--in-run nil
   "Catch tag bound while `disbuf-pivot-action--run' loops over functions.
-Allows a bypass choice (`M-b') inside a regulated handler or
-`disbuf-pivot-action-choose-window' to stop `disbuf-pivot-action--run'
+Allows a nil choice (`M-b', the bypass key) inside a regulated handler
+or `disbuf-pivot-action-choose-window' to stop `disbuf-pivot-action--run'
 immediately and return `nil' to `display-buffer' instead of running
 later functions in the list.  Rebound to `nil' on nested
-`display-buffer' entry so an inner bypass never exits an outer run.")
+`display-buffer' entry so an inner nil choice never exits an outer run.")
 
 (defvar dp-action--effective-fn nil
   "Effective action function bound dynamically during tab or frame dispatch.")
@@ -413,8 +419,8 @@ Records BUFFER, ALIST, and the current `display-buffer' call depth so
 the matching `disbuf-pivot-action--display' returns `nil' immediately.
 Only arms when USER-ACTION contains `disbuf-pivot-action--display' and
 `display-buffer' is active on the stack.  Installs a one-shot
-`post-command-hook' cleanup so the token cannot leak if another
-overriding action handles the call first."
+`post-command-hook' cleanup so the token cannot leak if another function
+in `display-buffer-overriding-action' handles the call first."
   (when (memq 'dp-action--display (dp-action--functions user-action))
     (let ((depth (dp-action--display-buffer-depth)))
       (when (> depth 0)
@@ -501,11 +507,11 @@ ACTION as the third argument."
 
 (defun dp-action-control-p (buffer action)
   "Match every non-excluded buffer an earlier entry does not take.
-This is the condition of the entry `disbuf-pivot-action-mode'
-installs, so the mode's function is tried after earlier
-`display-buffer-alist' entries and before the caller's ACTION argument,
-the special action, `display-buffer-base-action', and the fallback
-action.  Return `nil' when BUFFER and ACTION match
+This is the condition of the package's `display-buffer-alist' entry, so
+its action function is tried after earlier `display-buffer-alist'
+entries and before the caller's ACTION argument, the special action,
+`display-buffer-base-action', and `display-buffer-fallback-action'.
+Return `nil' when BUFFER and ACTION match
 `disbuf-pivot-exclude-conditions'; otherwise return non-nil."
   (not (dp-action--excluded-p buffer action)))
 
@@ -564,11 +570,14 @@ matches."
   "Find windows matching the required major mode for BUFFER and ALIST.
 Matches Emacs 31.1 `display-buffer-reuse-mode-window' 4-tier priority
 \(same-mode same-frame, same-mode other-frame, derived-mode same-frame,
-derived-mode other-frame).  Defaults `mode' to BUFFER's `major-mode'
-when omitted.  Return `(PREFERRED . ALL-MATCHES)' or `nil'."
+derived-mode other-frame) and its candidate predicate
+`(or (not (window-dedicated-p win)) (eq buffer (window-buffer win)))'
+rather than excluding `window-side'.  Defaults `mode' to BUFFER's
+`major-mode' when omitted.  Return `(PREFERRED . ALL-MATCHES)' or `nil'."
   (let ((frames (dp-action--resolve-reusable-frames alist)))
     (unless (and (framep frames) (not (frame-live-p frames)))
-      (let* ((mode-entry (assq 'mode alist))
+      (let* ((buf (dp-window-utility--resolve-buffer buffer))
+             (mode-entry (assq 'mode alist))
              (allowed-modes
               (ensure-list
                (if mode-entry
@@ -584,7 +593,8 @@ when omitted.  Return `(PREFERRED . ALL-MATCHES)' or `nil'."
                         (cond ((memq major-mode allowed-modes) 'same)
                               ((derived-mode-p allowed-modes) 'derived)))))
             (when (and kind
-                       (dp-window-utility-displayable-p win buffer)
+                       (or (not (window-dedicated-p win))
+                           (and buf (eq buf (window-buffer win))))
                        (not (and inhibit-same (eq win curwin))))
               (if (eq curframe (window-frame win))
                   (if (eq kind 'same)
@@ -646,10 +656,9 @@ LIST)' or `nil' when no previous window is usable."
 
 (defun dp-action--alist-entry-source (key alist)
   "Return the source label for KEY in ALIST, or `nil' if from caller's ACTION.
-Returns `\"overriding action\"', `\"display-buffer-alist\"', `nil'
-\(caller), `\"extra action\"', `\"base action\"', or `\"fallback
-action\"' in Emacs `display-buffer' precedence order when KEY is present
-in ALIST."
+Returns \"overriding action\", \"display-buffer-alist\", `nil'
+\(caller), \"extra action\", \"base action\", or \"fallback action\" in
+Emacs `display-buffer' precedence order when KEY is present in ALIST."
   (when-let* ((cell (assq key alist)))
     (let ((val (cdr cell)))
       (cl-flet ((matches-source-p (action)
@@ -683,7 +692,7 @@ labels); entries from other actions map to their source label."
     (nreverse sources)))
 
 (defun dp-action--article-for-number (n)
-  "Return the English indefinite article (`\"an\"' or `\"a\"') for integer N."
+  "Return the English indefinite article (\"an\" or \"a\") for integer N."
   (let ((s (number-to-string (abs n))))
     (if (or (string-prefix-p "8" s)
             (member s '("11" "18")))
@@ -909,7 +918,7 @@ such as `direction' and `previous-window' when PREFIX-P is nil."
             (nreverse by-source))))
 
 (defun dp-action--format-window-list-fact (windows &optional frame)
-  "Format a window-fact string describing reuse WINDOWS relative to FRAME."
+  "Format a window fact string describing reusable WINDOWS on FRAME."
   (when windows
     (let* ((target-frame (or frame (selected-frame)))
            (scope-wins (dp-window-utility--scope-windows target-frame))
@@ -960,7 +969,7 @@ intent info, ALIST supplies non-caller source-labeled entries (including
 non-default `reusable-frames' when INCLUDE-REUSABLE-FRAMES is non-nil),
 PLACEMENT-PATH names the chosen frame or tab target when a prior prompt
 ran, PREFIX-P suppresses unread caller-specific entries for package
-prefix commands, and WINDOW-FACTS lists layout facts."
+prefix commands, and WINDOW-FACTS lists window facts."
   (let* ((cbuf-str (when-let* ((cbuf (dp-window-utility--format-caller-buffer-info
                                       buffer)))
                      (concat "Caller buffer: " cbuf)))
@@ -1020,7 +1029,7 @@ both are present and collapsing cleanly when either is absent."
         (format "%s (caller: %s): " base detail)
       (format "%s: " base))))
 
-;;; Display execution helpers and failure-after-choice handling
+;;; Display execution helpers and failure after the choice handling
 
 (defun dp-action--apply-selection (chosen answering)
   "Apply `disbuf-pivot-action-select' to CHOSEN window and ANSWERING window."
@@ -1074,7 +1083,8 @@ OPTS is a plist supporting:
   `disbuf-pivot-action-select' is `nil' and that window remains live.
 - `:fallback-fns' -- action functions used by `caller-intent' when the
   caller's function list is empty (for `inhibit-same-window' intent).
-- `:reuse-window' -- cross-frame window for `:action reuse-other-frame'.
+- `:reuse-window' -- reusable window for `:action reuse-other-frame'
+  (on another frame, or on the selected frame when ineligible).
 - `:reuse-matches' -- matching reuse windows for `reuse-indirect' check.
 - `:reuse-windows' -- optional extra windows to annotate with `(reuse)'
   in the Windows group (such as windows matched by
@@ -1259,8 +1269,10 @@ semantics apply (used by `display-buffer-reuse-window', not
                 (list :label (format "Reuse in frame %S" frame-name)
                       :action 'reuse-other-frame))
                ((not eligible-in-scope)
-                (list :label (format "Reuse window %s"
-                                     (buffer-name (window-buffer preferred)))
+                (list :label
+                      (format "Reuse window %S"
+                              (substring-no-properties
+                               (buffer-name (window-buffer preferred))))
                       :action 'reuse-other-frame))
                (caller-fns
                 '(:label "Use caller intent" :action caller-intent))
@@ -1388,10 +1400,10 @@ returns `nil'.  Return the first non-nil result, or `nil'."
 (defun dp-action--target (alist)
   "Return `tab', `frame', or nil for ALIST and `disbuf-pivot-action--action'.
 Mirrors `disbuf-pivot-action--dispatch-by-functions': respects leading
-fixed-place or uncovered functions, checks tab or frame functions after
+fixed-place or uncovered functions, checks tab or frame actions after
 any leading reuse or spent `display-buffer-no-window' functions, and
 consults `(window--pop-up-frames alist)', `tab-name', and `tab-group'
-only when no effective caller function remains."
+only when no effective caller's action function remains."
   (let ((remaining (dp-action--functions dp-action--action))
         (allow-no-window (alist-get 'allow-no-window alist))
         (target 'undecided))
@@ -1987,7 +1999,7 @@ info from OPTS:
 
 Return `(WINDOW . TYPE)', `(fail . fail)' when left undisplayed or a
 display primitive returns nil, `(frame-gone . nil)' if the target frame
-died, or `nil' on bypass or in a cannot-prompt context."
+died, or `nil' on a nil choice or in a cannot-prompt context."
   (if (eq display-type 'tab)
       (let ((shown (dp-action--display-in-window
                     buffer (selected-window) 'tab alist)))
@@ -2167,8 +2179,8 @@ Choosing a new tab binds `tab-bar-new-tab-choice' to `t', makes the tab,
 and displays BUFFER in its selected window with `window--display-buffer'
 type `tab' and no dispatch prompt.
 
-Return `(WINDOW . TYPE)', `(fail . fail)', or `nil' on bypass or in a
-cannot-prompt context."
+Return `(WINDOW . TYPE)', `(fail . fail)', or `nil' on a nil choice or
+in a cannot-prompt context."
   (unless (dp-window-utility-cannot-prompt-p)
     (let* ((start-frame (selected-frame))
            (start-window (selected-window))
@@ -2327,15 +2339,15 @@ filtered by `frame-predicate' from ALIST."
 (defun dp-action--frame (buffer alist)
   "Display BUFFER in a frame via the frame prompt using ALIST.
 Offers live visible top-level frames (filtered by `frame-predicate' for
-tab or frame actions and unfiltered for
+tab or frame intents and unfiltered for
 `disbuf-pivot-other-frame-prefix') with repeated frame names
 disambiguated and frame candidate annotations `(current)', `(reuse)', or
 `(current, reuse)'.
 `display-buffer-use-some-frame' and `disbuf-pivot-other-frame-prefix'
 place their preselected existing frame first in the candidate list and
 expose it on `M-n' while keeping `completing-read' DEF empty;
-`display-buffer-pop-up-frame' and `pop-up-frames' have no existing-frame
-preselect.
+`display-buffer-pop-up-frame' and `pop-up-frames' have no frame prompt
+default.
 
 Choosing an existing frame selects or focuses it (honoring
 `inhibit-switch-frame'), runs the tab prompt when `tab-bar-mode' is
@@ -2349,8 +2361,8 @@ prompt, restores the original frame, tab, and window before returning
 a new frame (merging a new name into `pop-up-frame-parameters') and
 displays BUFFER in its selected window with type `frame'.
 
-Return the window, `fail', or `nil' on bypass or in a cannot-prompt
-context."
+Return the window, `fail', or `nil' on a nil choice or in a
+cannot-prompt context."
   (unless (dp-window-utility-cannot-prompt-p)
     (let* ((start-frame (selected-frame))
            (start-window (selected-window))
@@ -2636,11 +2648,13 @@ selection."
 (defun dp-action--handle-same-window
     (buffer alist caller-fns &optional primary-phrase remaining)
   "Handle `display-buffer-same-window' intent for BUFFER, ALIST, CALLER-FNS.
-PRIMARY-PHRASE defaults to `\"same window\"' when omitted.  REMAINING is
+PRIMARY-PHRASE defaults to \"same window\" when omitted.  REMAINING is
 the suffix of the caller's function list starting at
 `display-buffer-same-window'; when no later function follows in the
 caller's fallback chain, mark \"Use caller intent\" inactive with its
-rationale."
+rationale.  When `inhibit-same-window' is nil and the selected window is
+a live non-dedicated side window, return `nil' (Respect) without
+consulting `disbuf-pivot-same-window'."
   (let* ((win (selected-window))
          (displayable (dp-window-utility-displayable-p win buffer))
          (inhibit-same (alist-get 'inhibit-same-window alist))
@@ -2658,6 +2672,14 @@ rationale."
                     :action nil
                     :inactive-reason reason)))))
     (cond
+     ;; Live non-dedicated side window, not inhibited: Respect (return nil)
+     ;; without consulting `disbuf-pivot-same-window'.
+     ((and (not inhibit-same)
+           (window-live-p win)
+           (not (window-minibuffer-p win))
+           (window-parameter win 'window-side)
+           (not (window-dedicated-p win)))
+      nil)
      ;; Clean same-window: selected displayable and not inhibited.
      ((and displayable (not inhibit-same))
       (if (dp-action--policy-auto-p dp-same-window buffer dp-action--action)
@@ -2669,7 +2691,10 @@ rationale."
            buffer alist
            :header-info header
            :default (list :window win :role "same window")
-           :caller-action '(:label "Use caller intent" :action caller-intent)
+           :caller-action
+           (if (window-dedicated-p win)
+               (funcall make-caller-action "selected window is dedicated")
+             '(:label "Use caller intent" :action caller-intent))
            :refresh-facts
            (lambda ()
              (when (dp-window-utility-cannot-display-p
@@ -2748,22 +2773,14 @@ starting at `display-buffer-in-previous-window'."
     (if prev
         (let* ((preferred (plist-get prev :preferred))
                (same-frame (eq (window-frame preferred) (selected-frame)))
-               (eligible-in-scope
-                (and same-frame
-                     (dp-window-utility-eligible-p preferred buffer)))
                (frame-name (or (frame-parameter (window-frame preferred) 'name)
                                "frame"))
                (caller-action
-                (cond
-                 ((not same-frame)
+                (if same-frame
+                    '(:label "Use caller intent" :action caller-intent)
                   (list :label (format "Reuse in frame %S" frame-name)
-                        :action 'reuse-other-frame))
-                 ((not eligible-in-scope)
-                  (list :label (format "Reuse window %s"
-                                       (buffer-name (window-buffer preferred)))
-                        :action 'reuse-other-frame))
-                 (t '(:label "Use caller intent" :action caller-intent))))
-               (default-spec (if eligible-in-scope
+                        :action 'reuse-other-frame)))
+               (default-spec (if same-frame
                                  (list :window preferred :role "previous window")
                                '(:action reuse-other-frame)))
                (header (dp-action--build-header-info
@@ -2814,8 +2831,10 @@ BUFFER and ALIST are the buffer and combined action alist."
             (list :label (format "Reuse in frame %S" frame-name)
                   :action 'reuse-other-frame))
            ((and preferred (not eligible-in-scope))
-            (list :label (format "Reuse window %s"
-                                 (buffer-name (window-buffer preferred)))
+            (list :label
+                  (format "Reuse window %S"
+                          (substring-no-properties
+                           (buffer-name (window-buffer preferred))))
                   :action 'reuse-other-frame))
            (t '(:label "Use caller intent" :action caller-intent))))
          (default-spec
@@ -2846,9 +2865,9 @@ BUFFER and ALIST are the buffer and combined action alist."
            (list (dp-action--format-window-list-fact live))))))))
 
 (defun dp-action--dispatch-by-functions (buffer alist remaining full-fns)
-  "Classify and dispatch BUFFER with ALIST along REMAINING caller functions.
+  "Classify and dispatch BUFFER with ALIST along REMAINING action functions.
 FULL-FNS is the caller's complete function list, preserved for caller
-intent info and `Use caller intent'."
+intent info and \"Use caller intent\"."
   (if (null remaining)
       ;; Section 3 step 4: empty caller's function list.
       (cond
@@ -2963,9 +2982,9 @@ intent info and `Use caller intent'."
                             :action caller-intent))))))))
 
 (defun dp-action--display (buffer alist)
-  "Display BUFFER by the mode's effective-intent rules.
+  "Display BUFFER using the package's `display-buffer-alist' entry rules.
 Return `nil' when skipped by a package prefix command's single-call
-bypass, in a cannot-prompt context, or for respected/uncovered action
+nil choice, in a cannot-prompt context, or for respected/uncovered action
 functions.  Otherwise resolve the effective intent from the active
 `display-buffer' call frame and ALIST, and dispatch per
 `docs/DESIGN_RULESET.md' sections 3 and 4."
@@ -2997,7 +3016,7 @@ functions.  Otherwise resolve the effective intent from the active
         '(dp-action--display)))
 
 (defun dp-action--install ()
-  "Cons the mode's entry at the front of `display-buffer-alist'.
+  "Cons the package's `display-buffer-alist' entry at the front.
 An entry `disbuf-pivot-action-control-p' already present is
 replaced, so enabling an enabled mode leaves one entry."
   (setq display-buffer-alist
@@ -3006,7 +3025,7 @@ replaced, so enabling an enabled mode leaves one entry."
                          display-buffer-alist :key 'car))))
 
 (defun dp-action--uninstall ()
-  "Remove the mode's entry, and nothing else."
+  "Remove the package's `display-buffer-alist' entry, and nothing else."
   (setq display-buffer-alist
         (cl-remove 'dp-action-control-p
                    display-buffer-alist :key 'car)))
@@ -3023,8 +3042,8 @@ above.  Fixed-place (`display-buffer-in-side-window',
 `display-buffer-in-atom-window', `display-buffer-in-child-frame') and
 uncovered action functions return `nil' so Emacs runs later action
 functions; regulated intents reuse, display in a displayable selected
-window, run the tab or frame prompt, or open the synchronous dispatch
-prompt with header info, window labels, split actions, and
+window, run the tab prompt or frame prompt, or open the synchronous
+dispatch prompt with header info, window labels, split actions, and
 window-setting toggles.  `display-buffer-overriding-action' is consulted
 before the entry.  When disabled, remove that entry."
   :global t

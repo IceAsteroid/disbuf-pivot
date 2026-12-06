@@ -1,5 +1,5 @@
 ;;; tab-frame-test.el --- Tests for tab prompt and frame prompt  -*- lexical-binding: t; -*-
-;; Behavioural checks and Buttercup specs for Milestone 4 (Section 6)
+;; Behavioral checks and Buttercup specs for Milestone 4 (Section 6)
 ;; tab prompt, frame prompt, tab candidate annotations, and consult tab
 ;; reader.  Run: make test
 
@@ -7,6 +7,25 @@
 (require 'dp-prefix)
 (require 'buttercup)
 (require 'cl-lib)
+
+;; Dynamic variable and function declarations for optional libraries loaded lazily.
+(defvar marginalia-annotators)
+(defvar dp-tab-bar-consult-select-tab-function)
+(defvar dp-tab-bar-consult-mode)
+(defvar dp-tab-bar-consult--read-function)
+(declare-function dp-tab-bar-consult-purge-child-frames
+                  "disbuf-pivot-tab-bar-consult" ())
+(declare-function dp-tab-bar-consult--select-tab
+                  "disbuf-pivot-tab-bar-consult" (index))
+(declare-function dp-tab-bar-consult--state
+                  "disbuf-pivot-tab-bar-consult"
+                  (candidates orig-index orig-tabs orig-wc &optional orig-frame))
+(declare-function dp-tab-bar-consult-read
+                  "disbuf-pivot-tab-bar-consult" (prompt candidates preselect))
+(declare-function dp-tab-bar-consult-read-tab-name
+                  "disbuf-pivot-tab-bar-consult" (prompt candidates preselect))
+(declare-function dp-tab-bar-consult-mode
+                  "disbuf-pivot-tab-bar-consult" (&optional arg))
 
 (defvar nfail 0)
 (defmacro check (label form)
@@ -206,7 +225,7 @@
                                 messages))))
             (set-window-dedicated-p w1 nil))
 
-          ;;; ---- the tab package's reader supplies the name
+          ;;; ---- `disbuf-pivot-tab-bar-read-tab-name' supplies the name
           (let ((original (symbol-function 'dp-tab-bar-read-tab-name)))
             (unwind-protect
                 (let (reader-args)
@@ -227,17 +246,17 @@
                                (lambda (&rest _) (setq reader-calls (1+ reader-calls)) "")))
                       (let ((result (dp-action-tab
                                      (get-buffer-create "*tab-reader*") nil)))
-                        (check "tab: the tab package's reader supplies the name"
+                        (check "tab: `disbuf-pivot-tab-bar-read-tab-name' supplies the name"
                                (and (eq (car-safe result) w2)
                                     (equal (nreverse tab-calls) '((select 2)))
                                     (zerop reader-calls)))
-                        (check "tab: the package's entry asks the reader with Section 6 prompt"
+                        (check "tab: the package's entry calls tab prompt with Section 6 string"
                                (equal reader-args
                                       '("Select or create tab (caller: \"*tab-reader*\" [fundamental-mode]; new tab): "
                                         "")))))))
               (fset 'dp-tab-bar-read-tab-name original)))
 
-          ;;; ---- the reader function set by a completion frontend
+          ;;; ---- custom `disbuf-pivot-tab-bar-read-function' override
           (let* ((seen nil)
                  (dp-tab-bar--history nil)
                  (dp-tab-bar-read-function
@@ -2295,7 +2314,9 @@
 
 (describe "disbuf-pivot Milestone 4 consult tab reader"
   (it "previews only selected-frame active tabs, runs custom sort once, and restores original tab on other-frame, closed, and new candidates"
-    (assume (require 'consult nil t) "consult is not installed")
+    (if (getenv "DISBUF_PIVOT_TEST_CONSULT")
+        (require 'consult)
+      (assume (require 'consult nil t) "consult is not installed"))
     (require 'dp-tab-bar-consult)
     (let* ((f1 (selected-frame))
            (f2 'fake-f2)
@@ -2641,6 +2662,360 @@
         (when (window-live-p w2) (delete-window w2))
         (kill-buffer buf)
         (kill-buffer other)))))
+
+(describe "disbuf-pivot Milestone 6 consult tab reader"
+  (it "restores tabs, window configuration, and orig-index on 'return when frame is live and no-ops when dead"
+    (if (getenv "DISBUF_PIVOT_TEST_CONSULT")
+        (require 'consult)
+      (assume (require 'consult nil t) "consult is not installed"))
+    (require 'dp-tab-bar-consult)
+    (let* ((f1 (selected-frame))
+           (orig-tabs '((current-tab (name . "main"))))
+           (orig-wc (current-window-configuration))
+           (events nil)
+           (in-progress-seen nil)
+           (dp-tab-bar-consult-select-tab-function
+            (lambda (idx)
+              (push dp-tab-bar--in-progress in-progress-seen)
+              (push (list 'select idx) events)))
+           (state-live (dp-tab-bar-consult--state nil 2 orig-tabs orig-wc f1)))
+      (cl-letf (((symbol-function 'set-frame-parameter)
+                 (lambda (fr param val)
+                   (push dp-tab-bar--in-progress in-progress-seen)
+                   (push (list 'param fr param val) events)))
+                ((symbol-function 'set-window-configuration)
+                 (lambda (wc)
+                   (push dp-tab-bar--in-progress in-progress-seen)
+                   (push (list 'wc wc) events))))
+        (funcall state-live 'return "ignored"))
+      (expect (nreverse events)
+              :to-equal (list (list 'param f1 'tabs orig-tabs)
+                              (list 'wc orig-wc)
+                              (list 'select 2)))
+      (expect in-progress-seen :to-equal '(t t t))
+      ;; Dead frame is a safe no-op
+      (setq events nil)
+      (let ((state-dead (dp-tab-bar-consult--state nil 1 orig-tabs orig-wc 'dead-f)))
+        (cl-letf (((symbol-function 'frame-live-p) (lambda (_) nil))
+                  ((symbol-function 'set-frame-parameter)
+                   (lambda (&rest _) (push 'param events)))
+                  ((symbol-function 'set-window-configuration)
+                   (lambda (&rest _) (push 'wc events))))
+          (funcall state-dead 'return "ignored"))
+        (expect events :to-be nil))))
+
+  (it "saves and restores disbuf-pivot-tab-bar-read-function in disbuf-pivot-tab-bar-consult-mode without clobbering user overrides"
+    (if (getenv "DISBUF_PIVOT_TEST_CONSULT")
+        (require 'consult)
+      (assume (require 'consult nil t) "consult is not installed"))
+    (require 'dp-tab-bar-consult)
+    (let ((orig-mode dp-tab-bar-consult-mode)
+          (orig-fn dp-tab-bar-read-function)
+          (orig-saved dp-tab-bar-consult--read-function)
+          (custom-prev (lambda (_p _c _s) "prev"))
+          (custom-override (lambda (_p _c _s) "override")))
+      (unwind-protect
+          (progn
+            (setq dp-tab-bar-consult-mode nil
+                  dp-tab-bar-read-function custom-prev)
+            (dp-tab-bar-consult-mode 1)
+            (expect dp-tab-bar-read-function :to-be #'dp-tab-bar-consult-read-tab-name)
+            (expect dp-tab-bar-consult--read-function :to-be custom-prev)
+            ;; Re-enabling while already active preserves the saved original reader
+            (dp-tab-bar-consult-mode 1)
+            (expect dp-tab-bar-consult--read-function :to-be custom-prev)
+            (dp-tab-bar-consult-mode -1)
+            (expect dp-tab-bar-read-function :to-be custom-prev)
+            ;; Re-enable from nil, override read-function, then disable -> override kept
+            (setq dp-tab-bar-read-function nil)
+            (dp-tab-bar-consult-mode 1)
+            (expect dp-tab-bar-read-function :to-be #'dp-tab-bar-consult-read-tab-name)
+            (setq dp-tab-bar-read-function custom-override)
+            (dp-tab-bar-consult-mode -1)
+            (expect dp-tab-bar-read-function :to-be custom-override)
+            ;; Disabling clears saved reader so a later cycle does not resurrect stale values
+            (setq dp-tab-bar-read-function custom-prev)
+            (dp-tab-bar-consult-mode 1)
+            (dp-tab-bar-consult-mode -1)
+            (expect dp-tab-bar-consult--read-function :to-be nil)
+            (setq dp-tab-bar-read-function #'dp-tab-bar-consult-read-tab-name)
+            (dp-tab-bar-consult-mode 1)
+            (dp-tab-bar-consult-mode -1)
+            (expect dp-tab-bar-read-function :to-be nil))
+        (setq dp-tab-bar-consult-mode orig-mode
+              dp-tab-bar-read-function orig-fn
+              dp-tab-bar-consult--read-function orig-saved))))
+
+  (it "deletes only child frames in disbuf-pivot-tab-bar-consult-purge-child-frames"
+    (if (getenv "DISBUF_PIVOT_TEST_CONSULT")
+        (require 'consult)
+      (assume (require 'consult nil t) "consult is not installed"))
+    (require 'dp-tab-bar-consult)
+    (let ((deleted nil))
+      (cl-letf (((symbol-function 'frame-list)
+                 (lambda () '(top-1 child-1 top-2 child-2)))
+                ((symbol-function 'frame-parent)
+                 (lambda (f) (when (memq f '(child-1 child-2)) 'top-1)))
+                ((symbol-function 'delete-frame)
+                 (lambda (f) (push f deleted))))
+        (dp-tab-bar-consult-purge-child-frames))
+      (expect (nreverse deleted) :to-equal '(child-1 child-2))))
+
+  (it "preserves active minibuffer height in dp-tab-bar-consult--select-tab and honors marginalia and history options"
+    (if (getenv "DISBUF_PIVOT_TEST_CONSULT")
+        (require 'consult)
+      (assume (require 'consult nil t) "consult is not installed"))
+    (require 'dp-tab-bar-consult)
+    ;; Default hook variable preserved for downstream emacs-utils callers
+    (expect (default-value 'dp-tab-bar-consult-select-tab-function)
+            :to-be #'dp-tab-bar-consult--select-tab)
+    ;; Height changes from 10 to 4 -> window-resize called with delta +6
+    (let ((mini-h 10)
+          (selected nil)
+          (resizes nil))
+      (cl-letf (((symbol-function 'active-minibuffer-window) (lambda () 'fake-mini))
+                ((symbol-function 'window-live-p) (lambda (w) (eq w 'fake-mini)))
+                ((symbol-function 'window-height) (lambda (_w) mini-h))
+                ((symbol-function 'tab-bar-select-tab)
+                 (lambda (idx) (setq selected idx mini-h 4)))
+                ((symbol-function 'window-resize)
+                 (lambda (w d) (push (cons w d) resizes))))
+        (dp-tab-bar-consult--select-tab 3))
+      (expect selected :to-be 3)
+      (expect resizes :to-equal '((fake-mini . 6))))
+    ;; Unchanged height or window-resize error does not error or issue spurious resize
+    (let ((resizes nil))
+      (cl-letf (((symbol-function 'active-minibuffer-window) (lambda () 'fake-mini))
+                ((symbol-function 'window-live-p) (lambda (w) (eq w 'fake-mini)))
+                ((symbol-function 'window-height) (lambda (_w) 5))
+                ((symbol-function 'tab-bar-select-tab) #'ignore)
+                ((symbol-function 'window-resize)
+                 (lambda (w d) (push (cons w d) resizes))))
+        (dp-tab-bar-consult--select-tab 1))
+      (expect resizes :to-be nil))
+    (let ((mini-h 8))
+      (cl-letf (((symbol-function 'active-minibuffer-window) (lambda () 'fake-mini))
+                ((symbol-function 'window-live-p) (lambda (w) (eq w 'fake-mini)))
+                ((symbol-function 'window-height) (lambda (_w) mini-h))
+                ((symbol-function 'tab-bar-select-tab) (lambda (_) (setq mini-h 3)))
+                ((symbol-function 'window-resize)
+                 (lambda (&rest _) (error "cannot resize"))))
+        (expect (dp-tab-bar-consult--select-tab 2) :not :to-throw)))
+    ;; consult-read honors disable-marginalia (nil and t) and enable-history = nil
+    (let* ((dp-tab-bar-disable-marginalia nil)
+           (dp-tab-bar-enable-history nil)
+           (marginalia-annotators '(keep-me))
+           (seen-marg 'unset)
+           (seen-opts nil)
+           (cands (list (list "main" 1 "main" "*scratch*" 1 nil
+                              :frame (selected-frame) :kind 'active :current t))))
+      (cl-letf (((symbol-function 'dp-tab-bar-consult-purge-child-frames) #'ignore)
+                ((symbol-function 'consult--read)
+                 (lambda (_table &rest opts)
+                   (setq seen-marg (symbol-value 'marginalia-annotators)
+                         seen-opts opts)
+                   "main")))
+        (expect (dp-tab-bar-consult-read "Select or create tab: " cands nil)
+                :to-equal "main"))
+      (expect seen-marg :to-equal '(keep-me))
+      (expect (plist-get seen-opts :annotate) :to-be nil)
+      (expect (plist-get seen-opts :history) :to-be nil)
+      (let ((dp-tab-bar-disable-marginalia t)
+            (seen-disabled 'unset))
+        (cl-letf (((symbol-function 'dp-tab-bar-consult-purge-child-frames) #'ignore)
+                  ((symbol-function 'consult--read)
+                   (lambda (_table &rest _opts)
+                     (setq seen-disabled (symbol-value 'marginalia-annotators))
+                     "main")))
+          (expect (dp-tab-bar-consult-read "Select or create tab: " cands nil)
+                  :to-equal "main"))
+        (expect seen-disabled :to-be nil)))))
+
+(describe "disbuf-pivot Milestone 6 tab-bar options, frame-predicate, and dead split recovery"
+  (it "honors sanitize-new-tab, disable-marginalia, enable-history, history-limit, remove-history-item, and clear-history"
+    (let ((orig-hist dp-tab-bar--history)
+          (orig-limit dp-tab-bar-history-limit)
+          (orig-len (get 'dp-tab-bar--history 'history-length))
+          (orig-tbm (bound-and-true-p tab-bar-mode))
+          (tab-bar-show nil)
+          (buf (get-buffer-create "*m6-tb-buf*")))
+      (unwind-protect
+          (progn
+            ;; 1. sanitize-new-tab clears prev/next buffers when non-nil
+            (let ((dp-tab-bar-sanitize-new-tab t)
+                  (cleared-prev nil)
+                  (cleared-next nil))
+              (cl-letf (((symbol-function 'tab-bar-new-tab) #'ignore)
+                        ((symbol-function 'tab-bar-rename-tab) #'ignore)
+                        ((symbol-function 'set-window-prev-buffers)
+                         (lambda (_w v) (setq cleared-prev (list v))))
+                        ((symbol-function 'set-window-next-buffers)
+                         (lambda (_w v) (setq cleared-next (list v)))))
+                (expect (dp-tab-bar-select-tab buf nil "fresh-tab" nil)
+                        :to-be 'tab))
+              (expect cleared-prev :to-equal '(nil))
+              (expect cleared-next :to-equal '(nil)))
+            ;; sanitize-new-tab nil leaves prev/next buffers untouched
+            (let ((dp-tab-bar-sanitize-new-tab nil)
+                  (touched nil))
+              (cl-letf (((symbol-function 'tab-bar-new-tab) #'ignore)
+                        ((symbol-function 'tab-bar-rename-tab) #'ignore)
+                        ((symbol-function 'set-window-prev-buffers)
+                         (lambda (&rest _) (setq touched t)))
+                        ((symbol-function 'set-window-next-buffers)
+                         (lambda (&rest _) (setq touched t))))
+                (expect (dp-tab-bar-select-tab buf nil "fresh-tab-2" nil)
+                        :to-be 'tab))
+              (expect touched :to-be nil))
+
+            ;; 2. disable-marginalia (nil and t) and enable-history = nil in plain tab reader
+            (let ((dp-tab-bar-disable-marginalia nil)
+                  (dp-tab-bar-enable-history nil)
+                  (dp-tab-bar--history '("old-closed"))
+                  (dp-tab-bar-read-function nil)
+                  (marginalia-annotators '(user-marg))
+                  (seen-marg 'unset)
+                  (seen-hist 'unset)
+                  (seen-affix 'unset)
+                  (seen-names nil))
+              (cl-letf (((symbol-function 'tab-bar-tabs)
+                         (lambda () '((current-tab (name . "main")))))
+                        ((symbol-function 'dp-tab-bar--completing-read-with-preselect)
+                         (lambda (_prompt names _pre hist props)
+                           (setq seen-marg (symbol-value 'marginalia-annotators)
+                                 seen-names names
+                                 seen-hist hist
+                                 seen-affix (plist-get props :affixation-function))
+                           "main")))
+                (expect (dp-tab-bar-read-tab-name) :to-equal "main"))
+              (expect seen-marg :to-equal '(user-marg))
+              (expect seen-hist :to-be nil)
+              (expect seen-affix :to-be nil)
+              (expect seen-names :to-equal '("main"))
+              (let ((dp-tab-bar-disable-marginalia t)
+                    (seen-disabled 'unset))
+                (cl-letf (((symbol-function 'tab-bar-tabs)
+                           (lambda () '((current-tab (name . "main")))))
+                          ((symbol-function 'dp-tab-bar--completing-read-with-preselect)
+                           (lambda (&rest _)
+                             (setq seen-disabled (symbol-value 'marginalia-annotators))
+                             "main")))
+                  (expect (dp-tab-bar-read-tab-name) :to-equal "main"))
+                (expect seen-disabled :to-be nil)))
+
+            ;; 3. history-limit :set updates history-length property on dp-tab-bar--history
+            (funcall (get 'dp-tab-bar-history-limit 'custom-set)
+                     'dp-tab-bar-history-limit 42)
+            (expect dp-tab-bar-history-limit :to-be 42)
+            (expect (get 'dp-tab-bar--history 'history-length) :to-be 42)
+
+            ;; 4. remove-history-item and clear-history
+            (setq dp-tab-bar--history nil)
+            (expect (dp-tab-bar-remove-history-item) :to-throw 'user-error)
+            (setq dp-tab-bar--history '("alpha" "beta" "gamma"))
+            (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "beta"))
+                      ((symbol-function 'message) #'ignore))
+              (dp-tab-bar-remove-history-item))
+            (expect dp-tab-bar--history :to-equal '("alpha" "gamma"))
+            (cl-letf (((symbol-function 'message) #'ignore))
+              (dp-tab-bar-clear-history))
+            (expect dp-tab-bar--history :to-be nil))
+        (setq dp-tab-bar--history orig-hist
+              dp-tab-bar-history-limit orig-limit)
+        (put 'dp-tab-bar--history 'history-length orig-len)
+        (tab-bar-mode (if orig-tbm 1 -1))
+        (kill-buffer buf))))
+
+  (it "filters frame prompt candidates by frame-predicate on display-buffer-pop-up-frame and dynamic pop-up-frames"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (f1 (selected-frame))
+           (f2 'm6-fp-f2)
+           (f3 'm6-fp-f3)
+           (buf (get-buffer-create "*m6-fp-buf*"))
+           (orig-live (symbol-function 'frame-live-p))
+           (orig-vis (symbol-function 'frame-visible-p))
+           (orig-par (symbol-function 'frame-parent))
+           (orig-fp (symbol-function 'frame-parameter))
+           (orig-wl (symbol-function 'window-list)))
+      (dp-action-mode +1)
+      (unwind-protect
+          (cl-letf (((symbol-function 'frame-list) (lambda () (list f1 f2 f3)))
+                    ((symbol-function 'frame-live-p)
+                     (lambda (f) (or (memq f (list f2 f3)) (funcall orig-live f))))
+                    ((symbol-function 'frame-visible-p)
+                     (lambda (f) (if (memq f (list f2 f3)) t (funcall orig-vis f))))
+                    ((symbol-function 'frame-parent)
+                     (lambda (f) (unless (memq f (list f2 f3)) (funcall orig-par f))))
+                    ((symbol-function 'frame-parameter)
+                     (lambda (f p)
+                       (cond
+                        ((and (eq f f1) (eq p 'name)) "One")
+                        ((and (eq f f2) (eq p 'name)) "Two")
+                        ((and (eq f f3) (eq p 'name)) "Three")
+                        ((memq f (list f2 f3)) nil)
+                        (t (funcall orig-fp f p)))))
+                    ((symbol-function 'window-list)
+                     (lambda (&optional f mini win)
+                       (unless (memq f (list f2 f3))
+                         (funcall orig-wl f mini win))))
+                    ((symbol-function 'dp-action--existing-frame-tabs) (lambda (_) nil)))
+            ;; Explicit display-buffer-pop-up-frame
+            (let ((seen-names nil)
+                  (pred (lambda (f) (not (eq f f2)))))
+              (cl-letf (((symbol-function 'dp-tab-bar--completing-read-with-preselect)
+                         (lambda (_p names _pre &rest _)
+                           (setq seen-names names)
+                           "One"))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest _)
+                           (list :action 'window :window (selected-window) :alist a))))
+                (display-buffer buf `((display-buffer-pop-up-frame)
+                                      (frame-predicate . ,pred))))
+              (expect seen-names :to-equal '("One" "Three")))
+            ;; Empty caller's function list with dynamic pop-up-frames
+            (let ((pop-up-frames t)
+                  (seen-names nil)
+                  (pred (lambda (f) (eq f f1))))
+              (cl-letf (((symbol-function 'dp-tab-bar--completing-read-with-preselect)
+                         (lambda (_p names _pre &rest _)
+                           (setq seen-names names)
+                           "One"))
+                        ((symbol-function 'dp-window-utility-dispatch-prompt)
+                         (lambda (_b a &rest _)
+                           (list :action 'window :window (selected-window) :alist a))))
+                (display-buffer buf `(nil (frame-predicate . ,pred))))
+              (expect seen-names :to-equal '("One"))))
+        (dp-action-mode -1)
+        (kill-buffer buf))))
+
+  (it "re-prompts cleanly on dead 'split window in dp-action--display-in-tab"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (dead (split-window w1 nil 'below))
+           (buf (get-buffer-create "*m6-dt-buf*"))
+           (calls 0)
+           (msgs nil))
+      (delete-window dead)
+      (unwind-protect
+          (cl-letf (((symbol-function 'message)
+                     (lambda (fmt &rest args)
+                       (push (apply #'format fmt args) msgs)))
+                    ((symbol-function 'dp-window-utility-dispatch-prompt)
+                     (lambda (_b a &rest _)
+                       (setq calls (1+ calls))
+                       (if (= calls 1)
+                           (list :action 'split :window dead :alist a)
+                         (list :action 'window :window w1 :alist a)))))
+            (expect (dp-action--display-in-tab buf nil 'reuse)
+                    :to-equal (cons w1 'reuse))
+            (expect calls :to-be 2)
+            (expect (cl-some (lambda (m)
+                               (string-match-p "chosen window is no longer live" m))
+                             msgs)
+                    :to-be-truthy))
+        (kill-buffer buf)))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("dp-" . "disbuf-pivot-"))

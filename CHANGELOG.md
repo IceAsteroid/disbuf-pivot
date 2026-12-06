@@ -4,6 +4,41 @@
 
 ### User-visible Changes
 
+- Fix: Milestone 6 behavioral fixes and packaging cleanup.  Quote
+  `"Reuse window \"<buf>\""` on `[M-c]` when `disbuf-pivot-reuse` asks
+  or `inhibit-same-window` with an empty caller's function list finds a
+  reusable window on the selected frame that is ineligible in the
+  dispatch prompt (and remove the unreachable copy in
+  `disbuf-pivot-action--handle-previous-window`).  Mark `[M-c]` inactive
+  (`disbuf-pivot-inactive-key`, echo-area rationale `"selected window is
+  dedicated"`) for lone `display-buffer-same-window` on a
+  dedicated-to-self selected window when `disbuf-pivot-same-window`
+  resolves to `ask`, while keeping `[KEY]`, `Default:`, and caller's
+  fallback chains active.  Return `nil` (Respect, without prompting and
+  without consulting `disbuf-pivot-same-window`) for explicit
+  `display-buffer-same-window` when `inhibit-same-window` is nil and the
+  selected window is a live non-dedicated side window, leaving dedicated
+  side windows undisplayable so they open the dispatch prompt.  Match
+  Emacs 31.1's `(or (not (window-dedicated-p win)) (eq buffer
+  (window-buffer win)))` predicate in `display-buffer-reuse-mode-window`
+  rather than excluding `window-side`, protecting dedicated side windows
+  showing another buffer while governing same-buffer or non-dedicated
+  side windows under `disbuf-pivot-reuse`.  Remove the unused
+  `ace-window` dependency from `Package-Requires` in `disbuf-pivot.el`
+  (`((emacs "31.1"))`), rename the Customize `state` tag of
+  `disbuf-pivot-tab-bar-show-extra-states` to `"State (index and
+  annotations)"`, and make enabling `disbuf-pivot-tab-bar-consult-mode`
+  idempotent so re-enabling while active does not overwrite the saved
+  `disbuf-pivot-tab-bar-read-function`.
+- Doc: add a compact inline ASCII dispatch prompt illustration near the
+  top of `README.md` with relative links to `docs/DESIGN_RULESET.md`
+  sections 3, 5, and 6; update `README.md` for the Milestone 6 rules and
+  zero-dependency packaging; and align wording in `README.md`,
+  Commentary, and docstrings with `docs/DOCUMENTATION_CONVENTION.md`
+  (including `fixed-place action functions`, `split function`, `window
+  configuration`, and full `display-buffer-overriding-action`,
+  `display-buffer-base-action`, and `display-buffer-fallback-action`
+  variable names outside the dispatch prompt menu).
 - Add: Milestone 5c window label annotations and faces.  Append
   informational window label annotations — `(current)` on the selected
   window (including when ineligible or inhibited), `(reuse)` on any
@@ -251,6 +286,44 @@
 
 ### Internal Changes
 
+- Build: drop `ace-window` and `avy` from `Makefile` (`ACE_WINDOW`,
+  `AVY`, `check-deps`) and `.github/workflows/test.yml`; locate
+  `consult-[0-9]*/` via a quoted directory-only shell scan in `Makefile`
+  (handling spaces in `ELPA` and ignoring `.signed` files or sibling
+  `consult-*` packages); add `test-consult` to `make check-consult`
+  (requiring `consult` when `DISBUF_PIVOT_TEST_CONSULT` is set) and
+  install Eldev in CI's `consult` job; sync `CONTRIBUTING.md` and mark
+  Milestone 6 complete in `TODO.md`.
+- Test: add Milestone 6 Buttercup coverage in `test/core-test.el`,
+  `test/dispatch-prompt-test.el`, `test/intent-rules-test.el`, and
+  `test/tab-frame-test.el` for the four Milestone 6 behavioral fixes,
+  overlapping `disbuf-pivot-window-utility-ineligible-reason` /
+  `disbuf-pivot-window-utility-unsplittable-reason` / zero-splittable
+  reason priorities, `disbuf-pivot-action-functions` Customize `:type`
+  validation, preserved `disbuf-pivot-tab-bar-rename-*` option defaults,
+  interactive `M-0` (1 and 2+ entries) and `M-2`/`M-3`/`M-5`/`M-6`
+  window-setting toggles with positional digit non-reuse and
+  `body-function` omission, nil/dead split-function returns and dead
+  `'split` recovery, `post-command-select-window` vs.
+  `disbuf-pivot-action-select` ordering, unstubbed `M-c` execution
+  (`display-buffer-use-least-recent-window`,
+  `display-buffer-below-selected`, `display-buffer-at-bottom`,
+  `display-buffer-in-direction` with `window`, and
+  `display-buffer-use-some-window` with `some-window`, `lru-frames`,
+  `lru-time`, `window-min-width`, and `window-min-height`),
+  `bump-use-time` forwarding, empty caller's function lists with
+  `tab-name` or `tab-group`, `frame-predicate` on
+  `display-buffer-pop-up-frame` and dynamic `pop-up-frames`,
+  `disbuf-pivot-tab-bar` options and history commands, and
+  `disbuf-pivot-tab-bar-consult` (`'return` restoration,
+  `disbuf-pivot-tab-bar-consult-mode`,
+  `disbuf-pivot-tab-bar-consult-purge-child-frames`,
+  `disbuf-pivot-tab-bar-consult--select-tab`, and
+  `disbuf-pivot-tab-bar-consult-select-tab-function`, plus top-level
+  `defvar` declarations for `disbuf-pivot-tab-bar-consult-*` so
+  byte-compiled `test/tab-frame-test.el` keeps dynamic bindings under
+  `lexical-binding: t`); align test prose and Elisp quoting with
+  `docs/DOCUMENTATION_CONVENTION.md`.
 - Docs: update `docs/DOCUMENTATION_CONVENTION.md`,
   `docs/DESIGN_RULESET.md`, `docs/DISPLAY_BUFFER_MATRIX.md`, and
   `TODO.md` for settled Milestone 6 specifications and terminology.  In
