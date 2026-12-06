@@ -4,6 +4,17 @@
 
 ### User-visible Changes
 
+- Doc: refactor `README.md` into a concise, user-facing guide with seven
+  sections (title and tagline, UI at a glance with the inline ASCII
+  dispatch prompt illustration, features, installation and setup
+  covering `package-vc-install`, `use-package`, `load-path`, and
+  optional `disbuf-pivot-tab-bar-consult-mode`, behavior and UI overview
+  with tables for effective intent, dispatch prompt keys, and package
+  prefix commands plus tab prompt, frame prompt, and pop-up window
+  manager pairing, option and face tables with configuration examples,
+  and further documentation, checks, naming, and license).  Remove
+  internal specification details already documented in
+  `docs/DESIGN_RULESET.md` and `CONTRIBUTING.md`.
 - Fix: Milestone 6 behavioral fixes and packaging cleanup.  Quote
   `"Reuse window \"<buf>\""` on `[M-c]` when `disbuf-pivot-reuse` asks
   or `inhibit-same-window` with an empty caller's function list finds a
