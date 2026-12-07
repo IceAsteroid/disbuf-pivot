@@ -12,7 +12,8 @@
 ;; `C-u', `digit-argument', and mouse sequences, disarming any
 ;; already-armed package prefix command first, and remaining armed on
 ;; incidental displays from deeper minibuffers, timers, process filters
-;; and sentinels, or recursive display.
+;; and sentinels, in-flight tab or frame transitions, or recursive
+;; display.
 ;;
 ;; - `disbuf-pivot-same-window-prefix' displays in the selected window
 ;;   when it is displayable (including during `executing-kbd-macro' and
@@ -178,7 +179,7 @@ disarm function."
                                 dp-window-utility--in-prompt
                                 (bound-and-true-p dp-tab-bar--in-progress)
                                 dp-prefix--in-progress
-                                (dp-window-utility--in-async-context-p))))
+                                (dp-window-utility--in-async-or-transition-p))))
               (funcall exitfun)
               (let* ((dp-prefix--in-progress t)
                      (dp-action--in-run nil)
@@ -235,7 +236,7 @@ opens the dispatch prompt unless in a cannot-prompt context."
   (unless (or (active-minibuffer-window)
               dp-window-utility--in-prompt
               (bound-and-true-p dp-tab-bar--in-progress)
-              (dp-window-utility--in-async-context-p))
+              (dp-window-utility--in-async-or-transition-p))
     (let* ((orig-frame (selected-frame))
            (orig-window (selected-window))
            (caller-fns (dp-action--functions dp-action--action))

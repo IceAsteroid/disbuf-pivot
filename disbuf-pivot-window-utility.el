@@ -202,39 +202,183 @@ parameter.  A dedicated normal window is splittable."
 This is the negation of `disbuf-pivot-window-utility-displayable-p'."
   (not (dp-window-utility-displayable-p window buffer)))
 
-(defun dp-window-utility--in-async-context-p ()
-  "Return non-nil if running inside a timer or process callback."
+(defvar dp-window-utility--transition-functions
+  '(tab-bar-new-tab-to
+    tab-bar-select-tab
+    tab-bar-close-tab
+    tab-bar-close-other-tabs
+    tab-bar-undo-close-tab
+    make-frame
+    delete-frame)
+  "Tab and frame transition functions during which the package cannot prompt.
+In Emacs 31.1, the function `tab-bar-new-tab-to' runs
+`delete-other-windows' at `tab-bar.el.gz:2088' and `switch-to-buffer' at
+`tab-bar.el.gz:2107' before saving `from-tab' (`tab-bar.el.gz:2109-2110')
+and inserting the new tab (`tab-bar.el.gz:2128'); prompting then exposes
+an incomplete tab state, and aborting with `C-g' loses the previous tab's
+window configuration.  Backtrace matching checks every symbol along a
+`defalias' chain (such as `tab-close' and `tab-new-to') and resolves subr
+objects (including symbols bound to them) to their canonical symbols.
+When `delete-frame' is listed here, it also checks
+`delete-frame-functions' and `after-delete-frame-functions' on
+`run-hook-with-args' backtrace call frames, because native compilation
+can omit `delete-frame' itself from `mapbacktrace'.  The five fixed
+async functions remain outside this variable so binding it cannot
+weaken timer or process guards.")
+
+(defun dp-window-utility--classify-frame-function
+    (func async-fns transition-fns)
+  "Classify backtrace function FUNC against ASYNC-FNS and TRANSITION-FNS.
+Return `blocked' when FUNC, any symbol along its `defalias' chain, or
+its mapped subr symbol via `subr-name' is in ASYNC-FNS or
+TRANSITION-FNS.  Otherwise return `run-hook-with-args' when it resolves
+to that symbol, or `nil'."
+  (cond
+   ((symbolp func)
+    (let ((sym func)
+          (seen nil)
+          (result nil)
+          def)
+      (while (and sym (not result))
+        (cond
+         ((or (memq sym async-fns)
+              (and transition-fns (memq sym transition-fns)))
+          (setq result 'blocked))
+         ((eq sym 'run-hook-with-args)
+          (setq result 'run-hook-with-args))
+         ((memq sym seen)
+          (setq sym nil))
+         (t
+          (setq def (and (fboundp sym) (symbol-function sym)))
+          (cond
+           ((and def (symbolp def))
+            (push sym seen)
+            (setq sym def))
+           ((subrp def)
+            (let ((target (intern-soft (subr-name def))))
+              (if (and target (not (eq target sym)))
+                  (progn
+                    (push sym seen)
+                    (setq sym target))
+                (setq sym nil))))
+           (t
+            (setq sym nil))))))
+      result))
+   ((subrp func)
+    (let ((sym (intern-soft (subr-name func))))
+      (cond
+       ((null sym) nil)
+       ((or (memq sym async-fns)
+            (and transition-fns (memq sym transition-fns)))
+        'blocked)
+       ((eq sym 'run-hook-with-args)
+        'run-hook-with-args))))))
+
+(defun dp-window-utility--hook-value-member-p (fn val)
+  "Return non-nil if hook function FN equals VAL or appears in list VAL."
+  (or (eq fn val)
+      (and (not (functionp val))
+           (proper-list-p val)
+           (memq fn val))))
+
+(defun dp-window-utility--buffer-local-hook-member-p (fn hook-sym buffer)
+  "Return non-nil if FN appears in BUFFER's local value of HOOK-SYM."
+  (and (buffer-live-p buffer)
+       (local-variable-p hook-sym buffer)
+       (buffer-local-boundp hook-sym buffer)
+       (dp-window-utility--hook-value-member-p
+        fn (buffer-local-value hook-sym buffer))))
+
+(defun dp-window-utility--hook-member-p (fn hook-sym &optional frame)
+  "Return non-nil if FN appears in the hook variable HOOK-SYM.
+Checks the current buffer's value, the global default value when
+HOOK-SYM is buffer-local and globally bound, and any buffer-local value
+in FRAME's selected window buffer (when FRAME is live) or the selected
+window's buffer."
+  (when (and fn (not (eq fn t)))
+    (let* ((cur-buf (current-buffer))
+           (frame-buf (when (frame-live-p frame)
+                        (let ((win (frame-selected-window frame)))
+                          (and (window-live-p win) (window-buffer win)))))
+           (sel-win (selected-window))
+           (sel-buf (and (window-live-p sel-win) (window-buffer sel-win))))
+      (or (and (boundp hook-sym)
+               (dp-window-utility--hook-value-member-p
+                fn (symbol-value hook-sym)))
+          (and (local-variable-p hook-sym)
+               (default-boundp hook-sym)
+               (dp-window-utility--hook-value-member-p
+                fn (default-value hook-sym)))
+          (and frame-buf
+               (not (eq frame-buf cur-buf))
+               (dp-window-utility--buffer-local-hook-member-p
+                fn hook-sym frame-buf))
+          (and sel-buf
+               (not (eq sel-buf cur-buf))
+               (not (eq sel-buf frame-buf))
+               (dp-window-utility--buffer-local-hook-member-p
+                fn hook-sym sel-buf))))))
+
+(defun dp-window-utility--in-async-or-transition-p ()
+  "Return non-nil inside an async callback or a tab or frame transition.
+Checks `inhibit-quit' and `waiting-for-user-input-p' before calling
+`mapbacktrace', then scans the stack once for the fixed async functions,
+active process filters and sentinels, and
+`disbuf-pivot-window-utility--transition-functions'."
   (or inhibit-quit
       (waiting-for-user-input-p)
-      (catch 'dp-window-utility--async
-        (mapbacktrace
-         (lambda (evald func args _flags)
-           (when (or (memq func '(timer-event-handler
-                                  accept-process-output
-                                  sit-for
-                                  sleep-for
-                                  delete-process))
-                     (and evald
-                          (consp args)
-                          (processp (car args))
-                          (let ((proc (car args)))
-                            (or (eq func (process-filter proc))
-                                (eq func (process-sentinel proc))))))
-             (throw 'dp-window-utility--async t))))
-        nil)))
+      (let* ((async-fns '(timer-event-handler
+                          accept-process-output
+                          sit-for
+                          sleep-for
+                          delete-process))
+             (transition-fns
+              (and (proper-list-p dp-window-utility--transition-functions)
+                   dp-window-utility--transition-functions))
+             (check-delete-frame-hooks (memq 'delete-frame transition-fns)))
+        (catch 'dp-window-utility--blocked
+          (mapbacktrace
+           (lambda (evald func args _flags)
+             (when evald
+               (let ((kind (dp-window-utility--classify-frame-function
+                            func async-fns transition-fns)))
+                 (when (or (eq kind 'blocked)
+                           (and (consp args)
+                                (processp (car args))
+                                (let ((proc (car args)))
+                                  (or (eq func (process-filter proc))
+                                      (eq func (process-sentinel proc)))))
+                           (and check-delete-frame-hooks
+                                (eq kind 'run-hook-with-args)
+                                (consp args)
+                                (consp (cdr args))
+                                (null (cddr args))
+                                (framep (cadr args))
+                                (let ((hook-fn (car args))
+                                      (frame (cadr args)))
+                                  (or (dp-window-utility--hook-member-p
+                                       hook-fn 'delete-frame-functions frame)
+                                      (and (not (frame-live-p frame))
+                                           (dp-window-utility--hook-member-p
+                                            hook-fn
+                                            'after-delete-frame-functions
+                                            frame))))))
+                   (throw 'dp-window-utility--blocked t))))))
+          nil))))
 
 (defun dp-window-utility-cannot-prompt-p ()
-  "Return non-nil in a context where interactive prompting is impossible.
+  "Return non-nil when interactive prompting is impossible or unsafe.
 This covers batch (`noninteractive'), an active minibuffer, keyboard
 macro execution (`executing-kbd-macro'), timers, process filters and
-sentinels, and recursive display during an open prompt, tab or frame
-creation, or consult tab reader preview."
+sentinels, in-flight tab or frame transitions, and recursive display
+during an open prompt, tab or frame creation, or consult tab reader
+preview."
   (or noninteractive
       (active-minibuffer-window)
       executing-kbd-macro
       dp-window-utility--in-prompt
       (bound-and-true-p dp-tab-bar--in-progress)
-      (dp-window-utility--in-async-context-p)))
+      (dp-window-utility--in-async-or-transition-p)))
 
 ;;; Window label generation and key collision resolution
 

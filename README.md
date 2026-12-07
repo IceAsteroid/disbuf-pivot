@@ -148,10 +148,11 @@ functions in the combined function list run, not later
 
 Cannot-prompt contexts are batch (`noninteractive`), an active
 minibuffer, keyboard macro execution, timers, process filters and
-sentinels, and recursive display.  See
-[`docs/DESIGN_RULESET.md`](docs/DESIGN_RULESET.md#4-intent-rules) for
-all 19 Emacs 31.1 action functions, action alist entries, and edge cases
-(such as `allow-no-window` and same-window conflicts).
+sentinels, in-flight tab or frame transitions (while Emacs is making,
+selecting, closing, or reopening a tab or frame), and recursive display.
+See [`docs/DESIGN_RULESET.md`](docs/DESIGN_RULESET.md#4-intent-rules)
+for all 19 Emacs 31.1 action functions, action alist entries, and edge
+cases (such as `allow-no-window` and same-window conflicts).
 
 ### Dispatch prompt
 

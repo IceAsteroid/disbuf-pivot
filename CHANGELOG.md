@@ -4,6 +4,21 @@
 
 ### User-visible Changes
 
+- Fix: stop opening the dispatch prompt when making a new tab outside
+  the pivot (for example with `tab-switch` or `tab-new`) while
+  `disbuf-pivot-same-window` is `ask` and
+  `switch-to-buffer-obey-display-actions` is non-nil.  Previously,
+  `tab-bar-new-tab-to`'s intermediate `switch-to-buffer` call for
+  `tab-bar-new-tab-choice` triggered the dispatch prompt (and consumed
+  an armed package prefix command even when
+  `switch-to-buffer-obey-display-actions` was `nil`), and aborting with
+  `C-g` discarded the previous tab's window configuration.  Treat
+  in-flight tab or frame transitions (`tab-bar-new-tab-to`,
+  `tab-bar-select-tab`, `tab-bar-close-tab`, `tab-bar-close-other-tabs`,
+  `tab-bar-undo-close-tab`, `make-frame`, and `delete-frame`) as
+  cannot-prompt contexts; package prefix commands also skip those
+  incidental displays and remain armed for a subsequent display in the
+  same command (or disarm on `post-command-hook`).
 - Doc: refactor `README.md` into a concise, user-facing guide with seven
   sections (title and tagline, UI at a glance with the inline ASCII
   dispatch prompt illustration, features, installation and setup
@@ -297,6 +312,16 @@
 
 ### Internal Changes
 
+- Internal: store guarded transition symbols in
+  `disbuf-pivot-window-utility--transition-functions` (keeping the five
+  async functions fixed), resolve `defalias` chains and subr objects
+  plus native-compiled `delete-frame` hooks in the existing single
+  `mapbacktrace` pass, rename
+  `disbuf-pivot-window-utility--in-async-context-p` to
+  `disbuf-pivot-window-utility--in-async-or-transition-p`, add four
+  regression specs in `test/core-test.el` and `test/prefix-test.el`, and
+  sync `docs/DESIGN_RULESET.md`, `docs/DOCUMENTATION_CONVENTION.md`, and
+  `README.md`.
 - Build: drop `ace-window` and `avy` from `Makefile` (`ACE_WINDOW`,
   `AVY`, `check-deps`) and `.github/workflows/test.yml`; locate
   `consult-[0-9]*/` via a quoted directory-only shell scan in `Makefile`

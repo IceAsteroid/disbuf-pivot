@@ -749,7 +749,471 @@
               (expect prompt-nested-res :to-be nil)))
         (when (window-live-p w2) (delete-window w2))
         (kill-buffer buf)
-        (kill-buffer nested)))))
+        (kill-buffer nested))))
+
+  (it "does not prompt when tab-switch or tab-new-to makes a new tab under same-window ask and switch-to-buffer-obey-display-actions"
+    (delete-other-windows)
+    (let* ((orig-tbm (bound-and-true-p tab-bar-mode))
+           (orig-closed tab-bar-closed-tabs)
+           (buf-a (get-buffer-create "*tab-reg-a*"))
+           (buf-b (get-buffer-create "*tab-reg-b*"))
+           (buf-c (get-buffer-create "*tab-reg-c*"))
+           (scratch (get-buffer-create "*scratch*"))
+           (noninteractive nil)
+           (dp-same-window 'ask)
+           (switch-to-buffer-obey-display-actions t)
+           (tab-bar-new-tab-choice "*scratch*")
+           (prompted 0)
+           (after-prompts 0))
+      (tab-bar-mode 1)
+      (dp-action-mode +1)
+      (unwind-protect
+          (let* ((w1 (selected-window))
+                 (w2 (split-window w1 nil 'below)))
+            (set-window-buffer w1 buf-a)
+            (set-window-buffer w2 buf-b)
+            (select-window w1)
+            (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                       (lambda (&rest _)
+                         (setq prompted (1+ prompted))
+                         (signal 'quit nil))))
+              ;; 1. `tab-switch' creating a non-live tab with string choice.
+              (tab-switch "dp-reg-new-tab")
+              (expect prompted :to-be 0)
+              (expect (length (tab-bar-tabs)) :to-be 2)
+              (expect (window-buffer (selected-window)) :to-be scratch)
+              (expect (alist-get 'name (tab-bar--current-tab-find))
+                      :to-equal "dp-reg-new-tab")
+
+              ;; 2. `tab-new-to' (`defalias' to `tab-bar-new-tab-to').
+              (tab-new-to)
+              (expect prompted :to-be 0)
+              (expect (length (tab-bar-tabs)) :to-be 3)
+              (expect (window-buffer (selected-window)) :to-be scratch)
+
+              ;; 3. Function-valued `tab-bar-new-tab-choice' calling `display-buffer'.
+              (let ((tab-bar-new-tab-choice
+                     (lambda ()
+                       (display-buffer buf-c)
+                       buf-c)))
+                (tab-bar-new-tab-to))
+              (expect prompted :to-be 0)
+              (expect (length (tab-bar-tabs)) :to-be 4)
+
+              ;; 4. Original tab's split window configuration remains intact.
+              (tab-bar-select-tab 1)
+              (let ((wins (window-list nil 'no-minibuf)))
+                (expect (length wins) :to-be 2)
+                (expect (mapcar #'window-buffer wins)
+                        :to-contain buf-a)
+                (expect (mapcar #'window-buffer wins)
+                        :to-contain buf-b)))
+
+            ;; 5. Once the transition finishes, `switch-to-buffer' prompts again.
+            (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                       (lambda (_b alist &rest _)
+                         (setq after-prompts (1+ after-prompts))
+                         (list :action 'window
+                               :window (selected-window)
+                               :alist alist))))
+              (switch-to-buffer buf-c)
+              (expect after-prompts :to-be 1)))
+        (dp-action-mode -1)
+        (let ((dp-tab-bar--in-progress t)
+              (inhibit-message t))
+          (while (> (length (tab-bar-tabs)) 1)
+            (tab-bar-close-tab)))
+        (setq tab-bar-closed-tabs orig-closed)
+        (unless orig-tbm
+          (tab-bar-mode -1)
+          (set-frame-parameter nil 'tabs nil))
+        (delete-other-windows)
+        (kill-buffer buf-a)
+        (kill-buffer buf-b)
+        (kill-buffer buf-c))))
+
+  (it "blocks prompting inside tab-bar and frame transition hooks (including defalias forms) with a single stack walk"
+    (let* ((orig-tbm (bound-and-true-p tab-bar-mode))
+           (orig-closed tab-bar-closed-tabs)
+           (noninteractive nil)
+           (executing-kbd-macro nil)
+           (inhibit-quit nil)
+           (dp-window-utility--in-prompt nil)
+           (dp-tab-bar--in-progress nil)
+           (inhibit-message t)
+           (buf (get-buffer-create "*transition-hook-buf*"))
+           (orig-mapbacktrace (symbol-function 'mapbacktrace))
+           (results nil))
+      (tab-bar-mode 1)
+      (unwind-protect
+          (progn
+            (let ((record (lambda (tag)
+                            (push (cons tag (and (dp-window-utility-cannot-prompt-p)
+                                                 (null (dp-action--display buf nil))))
+                                  results))))
+              ;; `tab-bar-new-tab-to' and its alias `tab-new-to'.
+              (let ((tab-bar-tab-post-open-functions
+                     (list (lambda (_) (funcall record 'new-tab-to)))))
+                (tab-bar-new-tab-to))
+              (let ((tab-bar-tab-post-open-functions
+                     (list (lambda (_) (funcall record 'tab-new-to-alias)))))
+                (tab-new-to))
+              ;; `tab-bar-select-tab' and its alias `tab-select'.
+              (let ((tab-bar-tab-post-select-functions
+                     (list (lambda (_ _) (funcall record 'select-tab)))))
+                (tab-bar-select-tab 1))
+              (let ((tab-bar-tab-post-select-functions
+                     (list (lambda (_ _) (funcall record 'tab-select-alias)))))
+                (tab-select 2))
+              ;; `tab-bar-close-tab' and its alias `tab-close'.
+              (let ((tab-bar-tab-pre-close-functions
+                     (list (lambda (_ _) (funcall record 'close-tab)))))
+                (tab-bar-close-tab))
+              (let ((tab-bar-tab-post-open-functions nil))
+                (tab-bar-new-tab-to))
+              (let ((tab-bar-tab-pre-close-functions
+                     (list (lambda (_ _) (funcall record 'tab-close-alias)))))
+                (tab-close))
+              ;; `tab-bar-undo-close-tab' and its alias `tab-undo'.
+              (let ((tab-bar-post-undo-close-tab-functions
+                     (list (lambda (_) (funcall record 'undo-close-tab)))))
+                (tab-bar-undo-close-tab))
+              (let ((tab-bar-post-undo-close-tab-functions
+                     (list (lambda (_) (funcall record 'tab-undo-alias)))))
+                (tab-undo))
+              ;; `tab-bar-close-other-tabs' and its alias `tab-close-other'.
+              (let ((tab-bar-tab-pre-close-functions
+                     (list (lambda (_ _) (funcall record 'close-other-tabs)))))
+                (tab-bar-close-other-tabs))
+              (tab-bar-new-tab-to)
+              (let ((tab-bar-tab-pre-close-functions
+                     (list (lambda (_ _) (funcall record 'tab-close-other-alias)))))
+                (tab-close-other))
+              ;; `make-frame' (`before-make-frame-hook' runs even in batch before
+              ;; terminal-type errors; test full `make-frame'/`delete-frame' if supported).
+              (let* ((before-make-frame-hook
+                      (list (lambda () (funcall record 'before-make-frame))))
+                     (after-make-frame-functions
+                      (list (lambda (_) (funcall record 'after-make-frame))))
+                     (delete-frame-functions
+                      (list (lambda (_) (funcall record 'real-delete-frame))))
+                     (after-delete-frame-functions
+                      (list (lambda (_) (funcall record 'real-after-delete-frame))))
+                     (made (condition-case nil (make-frame) (error nil))))
+                (when (framep made)
+                  (push (cons 'made-frame t) results)
+                  (unwind-protect
+                      (when (frame-live-p made)
+                        (delete-frame made))
+                    (when (frame-live-p made)
+                      (delete-frame made)))))
+              ;; `delete-frame' symbol frame and `delete-frame-functions' fallback
+              ;; (used when native compilation omits the C primitive frame).
+              (cl-letf (((symbol-function 'delete-frame)
+                         (lambda (&rest _) (funcall record 'delete-frame-sym))))
+                (delete-frame (selected-frame)))
+              (let* ((hook-fn (lambda (_) (funcall record 'delete-frame-hook)))
+                     (delete-frame-functions (list hook-fn)))
+                (run-hook-with-args 'delete-frame-functions (selected-frame))))
+
+            (dolist (tag '(new-tab-to tab-new-to-alias
+                           select-tab tab-select-alias
+                           close-tab tab-close-alias
+                           undo-close-tab tab-undo-alias
+                           close-other-tabs tab-close-other-alias
+                           before-make-frame delete-frame-sym delete-frame-hook))
+              (expect (assq tag results) :to-be-truthy)
+              (expect (cdr (assq tag results)) :to-be-truthy))
+            (when (assq 'made-frame results)
+              (expect (assq 'after-make-frame results) :to-be-truthy)
+              (expect (cdr (assq 'after-make-frame results)) :to-be-truthy)
+              (expect (assq 'real-delete-frame results) :to-be-truthy)
+              (expect (cdr (assq 'real-delete-frame results)) :to-be-truthy)
+              (expect (assq 'real-after-delete-frame results) :to-be-truthy)
+              (expect (cdr (assq 'real-after-delete-frame results)) :to-be-truthy))
+
+            ;; `after-delete-frame-functions' fallback rejects a live frame on an
+            ;; unrelated hook and matches when the frame is no longer live.
+            (let* ((live-seen 'unset)
+                   (dead-seen nil)
+                   (shared-fn (lambda (_)
+                                (setq live-seen (dp-window-utility-cannot-prompt-p))))
+                   (dead-fn (lambda (_)
+                              (setq dead-seen (dp-window-utility-cannot-prompt-p))))
+                   (after-delete-frame-functions (list shared-fn dead-fn))
+                   (unrelated-hook (make-symbol "dp-test-unrelated-hook")))
+              (set unrelated-hook (list shared-fn))
+              (run-hook-with-args unrelated-hook (selected-frame))
+              (expect live-seen :to-be nil)
+              (cl-letf (((symbol-function 'frame-live-p) (lambda (_) nil)))
+                (run-hook-with-args 'after-delete-frame-functions (selected-frame)))
+              (expect dead-seen :to-be t))
+
+            ;; Hook membership helper handles unbound defaults with local `(t)',
+            ;; ignores `t'/`nil' sentinels and single dynamic lambda atoms,
+            ;; finds global hooks when shadowed by a buffer-local override, and
+            ;; finds buffer-local hooks on the deleted frame's or selected window's buffer.
+            (let ((unbound-hook (make-symbol "dp-test-unbound-hook"))
+                  (sentinel-hook (make-symbol "dp-test-sentinel-hook"))
+                  (shadow-buf (get-buffer-create "*dp-hook-shadow*"))
+                  (local-buf (get-buffer-create "*dp-hook-local*"))
+                  (other-buf (get-buffer-create "*dp-hook-other*"))
+                  (orig-win-buf (window-buffer (selected-window)))
+                  (dyn-lambda '(lambda (_fr) nil))
+                  (gfn (lambda (_fr) nil))
+                  (lfn (lambda (_fr) nil)))
+              (unwind-protect
+                  (progn
+                    (with-temp-buffer
+                      (make-local-variable unbound-hook)
+                      (set unbound-hook '(t))
+                      (expect (dp-window-utility--hook-member-p gfn unbound-hook)
+                              :to-be nil))
+                    (set sentinel-hook (list gfn t nil))
+                    (expect (dp-window-utility--hook-member-p t sentinel-hook)
+                            :to-be nil)
+                    (expect (dp-window-utility--hook-member-p nil sentinel-hook)
+                            :to-be nil)
+                    (set sentinel-hook dyn-lambda)
+                    (expect (dp-window-utility--hook-member-p dyn-lambda sentinel-hook)
+                            :to-be-truthy)
+                    (expect (dp-window-utility--hook-member-p 'lambda sentinel-hook)
+                            :to-be nil)
+                    (with-current-buffer shadow-buf
+                      (setq-local delete-frame-functions nil))
+                    (let* ((shadow-seen nil)
+                           (hook-fn (lambda (_fr)
+                                      (with-current-buffer shadow-buf
+                                        (setq shadow-seen
+                                              (dp-window-utility-cannot-prompt-p))))))
+                      (add-hook 'delete-frame-functions hook-fn)
+                      (unwind-protect
+                          (run-hook-with-args 'delete-frame-functions (selected-frame))
+                        (remove-hook 'delete-frame-functions hook-fn))
+                      (expect shadow-seen :to-be t))
+                    (set-window-buffer (selected-window) local-buf)
+                    (with-current-buffer local-buf
+                      (setq-local delete-frame-functions (list lfn)))
+                    (with-current-buffer other-buf
+                      (expect (dp-window-utility--hook-member-p
+                               lfn 'delete-frame-functions (selected-frame))
+                              :to-be-truthy)))
+                (when (buffer-live-p orig-win-buf)
+                  (set-window-buffer (selected-window) orig-win-buf))
+                (kill-buffer shadow-buf)
+                (kill-buffer local-buf)
+                (kill-buffer other-buf)))
+
+            ;; Unevaluated argument evaluation (evald = nil) in interpreted code
+            ;; does not falsely match a transition function before entry.
+            (let ((arg-seen 'unset))
+              (eval `(tab-bar-select-tab
+                      (progn
+                        (funcall ,(lambda ()
+                                    (setq arg-seen
+                                          (dp-window-utility-cannot-prompt-p))))
+                        1))
+                    t)
+              (expect arg-seen :to-be nil))
+
+            ;; Exactly 1 `mapbacktrace' call when all fast flags are nil,
+            ;; and 0 calls when any fast flag short-circuits inside a transition.
+            (let ((walks 0)
+                  (fast-walks 0)
+                  (fast-checked 0))
+              (cl-letf (((symbol-function 'mapbacktrace)
+                         (lambda (&rest args)
+                           (setq walks (1+ walks))
+                           (apply orig-mapbacktrace args))))
+                (expect (dp-window-utility-cannot-prompt-p) :to-be nil)
+                (expect walks :to-be 1))
+              (let ((tab-bar-tab-post-open-functions
+                     (list
+                      (lambda (_)
+                        (cl-letf (((symbol-function 'mapbacktrace)
+                                   (lambda (&rest args)
+                                     (setq fast-walks (1+ fast-walks))
+                                     (apply orig-mapbacktrace args))))
+                          (dolist (ctx '(batch minibuf kbd-macro prompt tab
+                                         quit waiting))
+                            (let ((noninteractive (eq ctx 'batch))
+                                  (executing-kbd-macro (and (eq ctx 'kbd-macro) [?a]))
+                                  (dp-window-utility--in-prompt (eq ctx 'prompt))
+                                  (dp-tab-bar--in-progress (eq ctx 'tab))
+                                  (inhibit-quit (eq ctx 'quit)))
+                              (cl-letf (((symbol-function 'active-minibuffer-window)
+                                         (lambda ()
+                                           (and (eq ctx 'minibuf)
+                                                (minibuffer-window))))
+                                        ((symbol-function 'waiting-for-user-input-p)
+                                         (lambda () (eq ctx 'waiting))))
+                                (setq fast-checked (1+ fast-checked))
+                                (expect (dp-window-utility-cannot-prompt-p)
+                                        :to-be-truthy)))))))))
+                (tab-bar-new-tab-to))
+              (expect fast-checked :to-be 7)
+              (expect fast-walks :to-be 0)))
+        (let ((dp-tab-bar--in-progress t))
+          (while (> (length (tab-bar-tabs)) 1)
+            (tab-bar-close-tab)))
+        (setq tab-bar-closed-tabs orig-closed)
+        (unless orig-tbm
+          (tab-bar-mode -1)
+          (set-frame-parameter nil 'tabs nil))
+        (delete-other-windows)
+        (kill-buffer buf))))
+
+  (it "allows let-binding disbuf-pivot-window-utility--transition-functions without weakening async guards"
+    (expect (custom-variable-p 'dp-window-utility--transition-functions)
+            :to-be nil)
+    (expect (default-value 'dp-window-utility--transition-functions)
+            :to-equal '(tab-bar-new-tab-to
+                        tab-bar-select-tab
+                        tab-bar-close-tab
+                        tab-bar-close-other-tabs
+                        tab-bar-undo-close-tab
+                        make-frame
+                        delete-frame))
+    (let* ((orig-tbm (bound-and-true-p tab-bar-mode))
+           (orig-closed tab-bar-closed-tabs)
+           (noninteractive nil)
+           (executing-kbd-macro nil)
+           (inhibit-quit nil)
+           (dp-window-utility--in-prompt nil)
+           (dp-tab-bar--in-progress nil)
+           (inhibit-message t)
+           (custom-sym (make-symbol "dp-test-custom-transition"))
+           (alias-sym (make-symbol "dp-test-custom-transition-alias")))
+      (tab-bar-mode 1)
+      (fset custom-sym (lambda () (dp-window-utility-cannot-prompt-p)))
+      (defalias alias-sym custom-sym)
+      (unwind-protect
+          (progn
+            ;; Binding transition functions to nil disables tab or frame checks
+            ;; while timers, process filters/sentinels, and delete-process remain blocked.
+            (let ((dp-window-utility--transition-functions nil)
+                  (tab-open-blocked 'unset)
+                  (del-hook-blocked 'unset)
+                  (timer-blocked nil)
+                  (filter-blocked nil)
+                  (sentinel-blocked nil)
+                  (delete-proc-blocked nil)
+                  (delete-proc-subr-blocked nil))
+              (let ((tab-bar-tab-post-open-functions
+                     (list (lambda (_)
+                             (setq tab-open-blocked
+                                   (dp-window-utility-cannot-prompt-p))))))
+                (tab-bar-new-tab-to))
+              (let* ((hook-fn (lambda (_)
+                                (setq del-hook-blocked
+                                      (dp-window-utility-cannot-prompt-p))))
+                     (delete-frame-functions (list hook-fn)))
+                (run-hook-with-args 'delete-frame-functions (selected-frame)))
+              (run-at-time
+               0 nil
+               (lambda ()
+                 (with-local-quit
+                   (setq timer-blocked (dp-window-utility-cannot-prompt-p)))))
+              (accept-process-output nil 0.1)
+              (let ((proc (make-process
+                           :name "dp-async-fixed-test"
+                           :command (list "echo" "ok")
+                           :filter (lambda (_p _out)
+                                     (with-local-quit
+                                       (setq filter-blocked
+                                             (dp-window-utility-cannot-prompt-p))))
+                           :sentinel (lambda (_p _ev)
+                                       (with-local-quit
+                                         (setq sentinel-blocked
+                                               (dp-window-utility-cannot-prompt-p)))))))
+                (while (process-live-p proc)
+                  (accept-process-output proc 0.1))
+                (accept-process-output nil 0.05))
+              (let ((proc (make-process
+                           :name "dp-del-fixed-test"
+                           :command (list "sleep" "5")
+                           :sentinel (lambda (_p _ev)
+                                       (with-local-quit
+                                         (setq delete-proc-blocked
+                                               (dp-window-utility-cannot-prompt-p)))))))
+                (delete-process proc))
+              (let ((proc (make-process
+                           :name "dp-del-subr-fixed-test"
+                           :command (list "sleep" "5")
+                           :sentinel (lambda (_p _ev)
+                                       (with-local-quit
+                                         (setq delete-proc-subr-blocked
+                                               (dp-window-utility-cannot-prompt-p)))))))
+                (funcall (symbol-function 'delete-process) proc))
+              (expect tab-open-blocked :to-be nil)
+              (expect del-hook-blocked :to-be nil)
+              (expect timer-blocked :to-be-truthy)
+              (expect filter-blocked :to-be-truthy)
+              (expect sentinel-blocked :to-be-truthy)
+              (expect delete-proc-blocked :to-be-truthy)
+              (expect delete-proc-subr-blocked :to-be-truthy))
+
+            ;; Custom function symbol, multi-hop `defalias' chains (including
+            ;; intermediate symbols), and symbols bound directly to raw subrs match.
+            (let ((outer-alias (make-symbol "dp-test-outer-alias"))
+                  (saved-del-proc (make-symbol "dp-test-saved-del-proc"))
+                  (saved-del-proc-blocked nil))
+              (defalias outer-alias alias-sym)
+              (let ((dp-window-utility--transition-functions (list custom-sym)))
+                (expect (funcall custom-sym) :to-be-truthy)
+                (expect (funcall alias-sym) :to-be-truthy)
+                (expect (funcall outer-alias) :to-be-truthy)
+                (expect (dp-window-utility-cannot-prompt-p) :to-be nil))
+              (let ((dp-window-utility--transition-functions (list alias-sym)))
+                (expect (funcall outer-alias) :to-be-truthy))
+              (when (subrp (symbol-function 'tab-bar-new-tab-to))
+                (let ((saved-new-tab (make-symbol "dp-test-saved-new-tab"))
+                      (saved-seen nil))
+                  (fset saved-new-tab (symbol-function 'tab-bar-new-tab-to))
+                  (let ((tab-bar-tab-post-open-functions
+                         (list (lambda (_)
+                                 (setq saved-seen
+                                       (dp-window-utility-cannot-prompt-p))))))
+                    (funcall saved-new-tab))
+                  (expect saved-seen :to-be t)))
+              (fset saved-del-proc (symbol-function 'delete-process))
+              (let ((dp-window-utility--transition-functions nil)
+                    (proc (make-process
+                           :name "dp-saved-del-subr-test"
+                           :command (list "sleep" "5")
+                           :sentinel (lambda (p _ev)
+                                       (set-process-sentinel p nil)
+                                       (with-local-quit
+                                         (setq saved-del-proc-blocked
+                                               (dp-window-utility-cannot-prompt-p)))))))
+                (funcall saved-del-proc proc))
+              (expect saved-del-proc-blocked :to-be-truthy))
+
+            ;; Malformed non-list, improper-list, and circular-list values do
+            ;; not error or weaken async guards.
+            (let ((circ (list 'tab-bar-new-tab-to)))
+              (setcdr circ circ)
+              (dolist (bad (list 'not-a-list '(tab-bar-new-tab-to . bad) circ))
+                (let ((dp-window-utility--transition-functions bad)
+                      (del-blocked nil))
+                  (expect (dp-window-utility-cannot-prompt-p) :to-be nil)
+                  (let ((proc (make-process
+                               :name "dp-bad-list-test"
+                               :command (list "sleep" "5")
+                               :sentinel (lambda (_p _ev)
+                                           (with-local-quit
+                                             (setq del-blocked
+                                                   (dp-window-utility-cannot-prompt-p)))))))
+                    (delete-process proc))
+                  (expect del-blocked :to-be-truthy)))))
+        (let ((dp-tab-bar--in-progress t))
+          (while (> (length (tab-bar-tabs)) 1)
+            (tab-bar-close-tab)))
+        (setq tab-bar-closed-tabs orig-closed)
+        (unless orig-tbm
+          (tab-bar-mode -1)
+          (set-frame-parameter nil 'tabs nil))
+        (delete-other-windows)))))
 
 (describe "disbuf-pivot dp-action--action reentrancy"
   (it "delivers the caller's ACTION once per call without mutating display-buffer-alist"

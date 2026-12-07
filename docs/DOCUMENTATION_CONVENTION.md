@@ -245,12 +245,18 @@ entries below are this package's terms, grouped by concept.
 
 ### Outcomes and contexts
 
-- **cannot prompt**, **no prompt**, **unprompted display** — the
-  package cannot prompt in contexts where interactive input is
-  impossible (batch, active minibuffer, timer, process filter, keyboard
-  macro, or recursive display); in those contexts the action returns
-  nil (except `disbuf-pivot-same-window-prefix` when displaying without
-  prompting during `executing-kbd-macro` or `noninteractive`).  No
+- **cannot prompt**, **in-flight tab or frame transition**,
+  **no prompt**, **unprompted display** — the package cannot prompt in
+  contexts where interactive input is impossible or unsafe (batch,
+  active minibuffer, timer, process filter or sentinel, keyboard macro,
+  in-flight tab or frame transition, or recursive display); in those
+  contexts the action returns nil (except
+  `disbuf-pivot-same-window-prefix` when displaying without prompting
+  during `executing-kbd-macro` or `noninteractive`).  An in-flight tab
+  or frame transition is an active Emacs call that is making, selecting,
+  closing, or reopening a tab or frame and has not yet returned
+  (intermediate displays or hooks run before Emacs finishes updating the
+  tab or frame; see `docs/DESIGN_RULESET.md` section 10).  No
   prompt means the rule displays without asking (or returns nil in a
   cannot-prompt context, subject to the same exception).  Use "no
   prompt" in tables and "do not prompt" in prose.  An unprompted display

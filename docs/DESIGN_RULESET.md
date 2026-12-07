@@ -1113,7 +1113,8 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
   when `this-command` is nil, clean disarm of an already-armed package
   prefix command before arming another, and remaining armed during
   incidental displays from deeper minibuffers, timers, process filters
-  and sentinels, or recursive display) that owns the single
+  and sentinels, in-flight tab or frame transitions, or recursive
+  display) that owns the single
   `window--display-buffer` call and guards nested displays during tab or
   frame creation.
 - **Child frames**: top-level frames never redirect to another window.
@@ -1289,15 +1290,24 @@ info and the window-settings group; toggleable via `M-1`..`M-6` and
 ## 10. Contexts, reentrancy, and failure handling
 
 - **Cannot-prompt contexts**: batch (`noninteractive`), active
-  minibuffer (`(active-minibuffer-window)`), timer, process filter,
-  keyboard macro (`executing-kbd-macro`), or recursive display
-  (during tab or frame creation, consult tab reader preview, or an open
-  dispatch prompt).  In all of these, none of the dispatch prompt, tab
-  prompt, or frame prompt runs and the action returns nil (except
-  `disbuf-pivot-same-window-prefix`, which still displays without
-  prompting in a displayable selected window during
-  `executing-kbd-macro` and `noninteractive` because no prompt is
-  needed).
+  minibuffer (`(active-minibuffer-window)`), timer, process filter or
+  sentinel, keyboard macro (`executing-kbd-macro`), in-flight tab or
+  frame transitions (`tab-bar-new-tab-to`, `tab-bar-select-tab`,
+  `tab-bar-close-tab`, `tab-bar-close-other-tabs`,
+  `tab-bar-undo-close-tab`, `make-frame`, and `delete-frame`), or
+  recursive display (during tab or frame creation, consult tab reader
+  preview, or an open dispatch prompt).  The package cannot prompt
+  during in-flight tab or frame transitions because Emacs runs
+  intermediate display calls and hooks before finishing the state update
+  (for example, `tab-bar-new-tab-to` calls `delete-other-windows` at
+  `tab-bar.el.gz:2088` and `switch-to-buffer` at `tab-bar.el.gz:2107`
+  before saving `from-tab` at `tab-bar.el.gz:2109-2110` and inserting
+  the new tab at `tab-bar.el.gz:2128`, so aborting with `C-g` loses the
+  previous tab's window configuration).  In all of these, none of the
+  dispatch prompt, tab prompt, or frame prompt runs and the action
+  returns nil (except `disbuf-pivot-same-window-prefix`, which still
+  displays without prompting in a displayable selected window during
+  `executing-kbd-macro` and `noninteractive`).
 - **Daemon or text terminal**: standard prompt rules apply.
 - **Safe `dp-action--action` reentrancy**: because `display-buffer`
   calls `display-buffer-assq-regexp` *before* running
