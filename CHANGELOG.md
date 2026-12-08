@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
 ### User-visible Changes
 
-- Fix: stop opening the dispatch prompt when making a new tab outside
-  the pivot (for example with `tab-switch` or `tab-new`) while
-  `disbuf-pivot-same-window` is `ask` and
+- Fix: [tab-frame-transitions] stop opening the dispatch prompt when
+  making a new tab outside the pivot (for example with `tab-switch` or
+  `tab-new`) while `disbuf-pivot-same-window` is `ask` and
   `switch-to-buffer-obey-display-actions` is non-nil.  Previously,
   `tab-bar-new-tab-to`'s intermediate `switch-to-buffer` call for
   `tab-bar-new-tab-choice` triggered the dispatch prompt (and consumed
@@ -312,7 +312,16 @@
 
 ### Internal Changes
 
-- Internal: store guarded transition symbols in
+- Docs: clarify `## Changelog` rules in `CONTRIBUTING.md`.  Define the
+  audiences for `### User-visible Changes` and `### Internal Changes`.
+  Add `Change:` and `Remove:` labels alongside `Add:`, `Fix:`, and
+  `Doc:`, with a `**Breaking:**` marker.  Require symptom-first `Fix:`
+  entries and behavior-first `Add:`, `Change:`, and `Remove:` entries.
+  Add `[tag]` cross-section pairing scoped per `##` version section,
+  optional explicit GitHub issue/PR links, and bottom version compare
+  links.  Tag the in-flight tab or frame transition pair and add
+  reference links in `CHANGELOG.md`.
+- Internal: [tab-frame-transitions] store guarded transition symbols in
   `disbuf-pivot-window-utility--transition-functions` (keeping the five
   async functions fixed), resolve `defalias` chains and subr objects
   plus native-compiled `delete-frame` hooks in the existing single
@@ -998,7 +1007,7 @@
   `docs/DOCUMENTATION_CONVENTION.md` and use them in the design, README,
   matrix, CONTRIBUTING, and Commentary.
 
-## 0.1.0 - 2026-10-30
+## [0.1.0] - 2026-10-30
 
 ### User-visible Changes
 
@@ -1038,3 +1047,6 @@
 - Doc: the package and repository are `disbuf-pivot`; the source URL
   headers name the repository, and the README and codification describe
   the behavior and terms.
+
+[Unreleased]: https://github.com/IceAsteroid/disbuf-pivot/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/IceAsteroid/disbuf-pivot/releases/tag/v0.1.0

@@ -147,20 +147,45 @@ Commit messages use the terms in `docs/DOCUMENTATION_CONVENTION.md`.
 `CHANGELOG.md` entries use the terms in
 `docs/DOCUMENTATION_CONVENTION.md`.
 
-- Update `CHANGELOG.md` at the top of `## Unreleased` for a
+- Update `CHANGELOG.md` at the top of `## [Unreleased]` for a
   user-visible or internal change.
-- Put user-visible entries first under `### User-visible Changes`,
-  internal entries last under `### Internal Changes`, and omit an empty
-  section.
-- User-visible entries use `Add:`, `Fix:`, or `Doc:` as the label.
+- Put `### User-visible Changes` first (for package users: observable
+  behavior, commands, options, faces, public API, packaging, and
+  user-facing docs such as `README.md`).  Put `### Internal Changes`
+  last (for developers and contributors: internal helpers and variables,
+  refactors, tests, build, CI, and developer docs such as
+  `CONTRIBUTING.md` and files under `docs/`).  Omit an empty section.
+- User-visible entries use `Add:`, `Change:`, `Remove:`, `Fix:`, or
+  `Doc:` as the label.  For incompatible changes (removed or renamed
+  public symbols, changed defaults, or a raised Emacs requirement),
+  prefix the entry text with `**Breaking:**` after the label (and after
+  any `[tag]`).
+- A user-visible `Fix:` entry leads with the user-visible symptom before
+  stating the fix; `Add:`, `Change:`, and `Remove:` entries lead with
+  the user-visible behavior before any underlying details.
 - The entry names the change, not a commit hash.
 - An internal entry may use the subject type name as its label
   (`Refactor:`, `Build:`, `CI:`, `Test:`, `Docs:`); use `Internal:` when
   one type does not fit.
 - A pure refactor with no observable effect may be omitted or
-  summarized under `Internal Changes`.
-- When a change affects both audiences, state the user-visible effect
-  in the user section; do not repeat it in the internal section.
+  summarized under `### Internal Changes`.
+- When a single change adds entries to both sections, state the
+  user-visible effect in `### User-visible Changes` and do not repeat it
+  in `### Internal Changes`.  Pair the entries with the same lowercase
+  `[tag]` immediately after each label (for example,
+  `- Fix: [tab-frame-transitions] ...` and
+  `- Internal: [tab-frame-transitions] ...`, using `[a-z0-9-]+`).
+  Standalone entries omit the tag.  Use a distinct `[tag]` per change
+  within each `##` version section (check `## [Unreleased]` with a
+  search rather than reading past releases).
+- When a change corresponds to a GitHub issue or pull request, append a
+  Markdown link such as
+  `([#12](https://github.com/IceAsteroid/disbuf-pivot/issues/12))` at
+  the end of the entry (plain `(#12)` does not auto-link in
+  `CHANGELOG.md`).
+- Keep clickable reference links at the bottom of `CHANGELOG.md` for
+  `## [Unreleased]` and each released `## [X.Y.Z] - YYYY-MM-DD` heading
+  (comparing against the previous release tag).
 
 ## Documents
 
