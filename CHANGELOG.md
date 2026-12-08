@@ -312,6 +312,16 @@
 
 ### Internal Changes
 
+- **Docs: Use bold headlines and sub-bullets in `CHANGELOG.md` rules.**
+  - Update `CONTRIBUTING.md` to require one top-level bullet per logical
+    change, separated by blank lines.  Leave exhaustive symbol or test
+    inventories to `git log`.
+  - Start each entry with a bold label and headline sentence, adding
+    `(Breaking)` before the colon for incompatible changes.  Allow brief
+    entries to place details right after the bold headline; use 2-space
+    indented sub-bullets for multi-part or longer entries.
+  - Move cross-section pairing tags directly after the bold headline
+    instead of directly after the label.
 - Docs: clarify `## Changelog` rules in `CONTRIBUTING.md`.  Define the
   audiences for `### User-visible Changes` and `### Internal Changes`.
   Add `Change:` and `Remove:` labels alongside `Add:`, `Fix:`, and

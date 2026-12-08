@@ -149,6 +149,19 @@ Commit messages use the terms in `docs/DOCUMENTATION_CONVENTION.md`.
 
 - Update `CHANGELOG.md` at the top of `## [Unreleased]` for a
   user-visible or internal change.
+- Write one top-level bullet per logical change.  This usually matches
+  one atomic commit.  Split a commit containing unrelated changes into
+  separate bullets, and combine related incremental commits when
+  curating a release.  Leave exhaustive symbol or test inventories to
+  `git log`.
+- Separate top-level entries with a blank line.  Start each entry with a
+  bold label and headline sentence (`- **Label: Summary.**`).  A brief
+  top-level entry may omit sub-bullets and place its details directly
+  after the bold headline in the same paragraph.  When an entry covers
+  several parts of that logical change or grows beyond a short
+  paragraph, put those details in 2-space indented sub-bullets under the
+  headline (for example, separate sub-bullets for prior symptom, root
+  cause, and new behavior).
 - Put `### User-visible Changes` first (for package users: observable
   behavior, commands, options, faces, public API, packaging, and
   user-facing docs such as `README.md`).  Put `### Internal Changes`
@@ -157,9 +170,9 @@ Commit messages use the terms in `docs/DOCUMENTATION_CONVENTION.md`.
   `CONTRIBUTING.md` and files under `docs/`).  Omit an empty section.
 - User-visible entries use `Add:`, `Change:`, `Remove:`, `Fix:`, or
   `Doc:` as the label.  For incompatible changes (removed or renamed
-  public symbols, changed defaults, or a raised Emacs requirement),
-  prefix the entry text with `**Breaking:**` after the label (and after
-  any `[tag]`).
+  public symbols, changed defaults, or a raised Emacs requirement), add
+  `(Breaking)` inside the bold label before the colon (for example,
+  `- **Remove (Breaking): Summary.**`).
 - A user-visible `Fix:` entry leads with the user-visible symptom before
   stating the fix; `Add:`, `Change:`, and `Remove:` entries lead with
   the user-visible behavior before any underlying details.
@@ -169,13 +182,13 @@ Commit messages use the terms in `docs/DOCUMENTATION_CONVENTION.md`.
   one type does not fit.
 - A pure refactor with no observable effect may be omitted or
   summarized under `### Internal Changes`.
-- When a single change adds entries to both sections, state the
+- When one logical change adds entries to both sections, state the
   user-visible effect in `### User-visible Changes` and do not repeat it
   in `### Internal Changes`.  Pair the entries with the same lowercase
-  `[tag]` immediately after each label (for example,
-  `- Fix: [tab-frame-transitions] ...` and
-  `- Internal: [tab-frame-transitions] ...`, using `[a-z0-9-]+`).
-  Standalone entries omit the tag.  Use a distinct `[tag]` per change
+  `[tag]` matching `[a-z0-9-]+` directly after the bold headline (for
+  example, `- **Fix: Summary.** [tab-frame-transitions]` and
+  `- **Internal: Summary.** [tab-frame-transitions]`).  Standalone
+  entries omit the tag.  Use a distinct `[tag]` per logical change
   within each `##` version section (check `## [Unreleased]` with a
   search rather than reading past releases).
 - When a change corresponds to a GitHub issue or pull request, append a
