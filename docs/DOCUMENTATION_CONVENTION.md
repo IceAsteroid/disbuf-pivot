@@ -166,9 +166,10 @@ entries below are this package's terms, grouped by concept.
   chooses through a prompt or split action (a window displayed by
   unprompted display is not a chosen window).
 - **window label**, **window label scope**, **window label annotation**
-  — a window label is a key drawn on a window by the dispatch prompt and
-  repeated in the Windows group with the same face
-  (`disbuf-pivot-active-key` or `disbuf-pivot-inactive-key`).  The
+  — a window label is a key drawn on a window by the dispatch prompt
+  (using `disbuf-pivot-active-key-overlay` or
+  `disbuf-pivot-inactive-key-overlay`) and repeated in the Windows group
+  (using `disbuf-pivot-active-key` or `disbuf-pivot-inactive-key`).  The
   window label scope is the set of windows labeled: the selected tab's
   windows when `tab-bar-mode` is active, otherwise the selected frame's
   windows.  The dispatch prompt menu window is outside the scope.  A

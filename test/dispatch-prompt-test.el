@@ -835,6 +835,9 @@
            (w1-face-main nil)
            (w1-face-split nil)
            (w-side-face-split nil)
+           (w1-ov-face-main nil)
+           (w1-ov-face-split nil)
+           (w-side-ov-face-split nil)
            (prompt-after-reject nil)
            (scope-now nil)
            (side-idx nil)
@@ -855,15 +858,28 @@
                                      (save-excursion
                                        (goto-char (point-min))
                                        (when (search-forward (format "[%s]" lbl) nil t)
-                                         (get-text-property (match-beginning 0) 'face))))))))
+                                         (get-text-property (match-beginning 0) 'face)))))))
+                              (find-overlay-face
+                               (lambda (win)
+                                 (with-current-buffer (window-buffer win)
+                                   (cl-some
+                                    (lambda (ov)
+                                      (when (eq (overlay-get ov 'window) win)
+                                        (let ((txt (overlay-get ov 'before-string)))
+                                          (when (and txt (string-match "\\[" txt))
+                                            (get-text-property (match-beginning 0) 'face txt)))))
+                                    (overlays-in (point-min) (point-max)))))))
                          (pcase step
                            (1
-                            (setq w1-face-main (funcall find-label-face "1"))
+                            (setq w1-face-main (funcall find-label-face "1")
+                                  w1-ov-face-main (funcall find-overlay-face w1))
                             [?r])
                            (2
                             (setq w1-face-split (funcall find-label-face "1")
                                   w-side-face-split (funcall find-label-face
-                                                             (number-to-string side-idx)))
+                                                             (number-to-string side-idx))
+                                  w1-ov-face-split (funcall find-overlay-face w1)
+                                  w-side-ov-face-split (funcall find-overlay-face w-side))
                             ;; Reject side window first
                             (vector (+ ?0 side-idx)))
                            (3
@@ -876,8 +892,11 @@
             ;; In main mode, dedicated w1 was ineligible; in split-target mode, it is splittable!
             (expect w1-face-main :to-be 'dp-inactive-key)
             (expect w1-face-split :to-be 'dp-active-key)
+            (expect w1-ov-face-main :to-be 'dp-inactive-key-overlay)
+            (expect w1-ov-face-split :to-be 'dp-active-key-overlay)
             ;; Side window remains ineligible in split-target mode
             (expect w-side-face-split :to-be 'dp-inactive-key)
+            (expect w-side-ov-face-split :to-be 'dp-inactive-key-overlay)
             ;; Rejection reason was NOT wiped out by the next read prompt
             (expect prompt-after-reject :to-match "cannot split \\*split-ui-side\\* (side window)"))
         (when (window-live-p w-new) (delete-window w-new))
@@ -1441,11 +1460,15 @@
                   (pos-reu (string-match "(reuse)" menu-text)))
               (expect (get-text-property pos-cur 'face menu-text) :to-be 'dp-annotation)
               (expect (get-text-property pos-reu 'face menu-text) :to-be 'dp-annotation))
-            ;; Every window overlay shows ONLY [KEY] (no annotations)
+            ;; Every window overlay shows ONLY [KEY] (no annotations) with overlay faces
             (expect (length ov-texts) :to-be 4)
             (dolist (pair ov-texts)
               (expect (cdr pair) :to-match "\\`\\[[0-9]+\\]\\'")
-              (expect (cdr pair) :not :to-match "current\\|reuse"))
+              (expect (cdr pair) :not :to-match "current\\|reuse")
+              (expect (get-text-property 0 'face (cdr pair))
+                      :to-be (if (memq (car pair) (list w1 w2))
+                                 'dp-active-key-overlay
+                               'dp-inactive-key-overlay)))
 
             ;; (b) Selected window displays target + inhibit-same-window + side window displays target
             (set-window-buffer w1 b-target)

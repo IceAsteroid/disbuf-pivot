@@ -105,12 +105,24 @@ back to a compact echo-area prompt while keeping window labels."
 
 (defface dp-active-key
   '((t :inherit (bold font-lock-keyword-face)))
-  "Face for active dispatch prompt keys."
+  "Face for active dispatch prompt keys in the dispatch prompt menu.
+Also used in the echo-area prompt."
   :group 'disbuf-pivot)
 
 (defface dp-inactive-key
   '((t :inherit shadow))
-  "Face for inactive dispatch prompt keys."
+  "Face for inactive dispatch prompt keys in the dispatch prompt menu.
+Also used in the echo-area prompt."
+  :group 'disbuf-pivot)
+
+(defface dp-active-key-overlay
+  '((t :inherit dp-active-key))
+  "Face for active window label overlays drawn on windows."
+  :group 'disbuf-pivot)
+
+(defface dp-inactive-key-overlay
+  '((t :inherit dp-inactive-key))
+  "Face for inactive window label overlays drawn on windows."
   :group 'disbuf-pivot)
 
 (defface dp-annotation
@@ -634,9 +646,9 @@ window label remains visible at the top-left of WIN."
 
 (defun dp-window-utility--create-overlays (window-entries &optional split-mode)
   "Create window label overlays for WINDOW-ENTRIES.
-When SPLIT-MODE is non-nil, highlight splittable windows with
-`disbuf-pivot-active-key' and unsplittable windows with
-`disbuf-pivot-inactive-key'; otherwise highlight eligible windows."
+Use `disbuf-pivot-active-key-overlay' for eligible windows and
+`disbuf-pivot-inactive-key-overlay' for ineligible windows.  When
+SPLIT-MODE is non-nil, check splittability instead of eligibility."
   (let ((overlays nil))
     (dolist (entry window-entries)
       (let ((win (plist-get entry :window)))
@@ -649,8 +661,8 @@ When SPLIT-MODE is non-nil, highlight splittable windows with
                  (face (if (if split-mode
                                (plist-get entry :splittable)
                              (plist-get entry :eligible))
-                           'dp-active-key
-                         'dp-inactive-key))
+                           'dp-active-key-overlay
+                         'dp-inactive-key-overlay))
                  (text (concat (when (> pad 0) (make-string pad ?\s))
                                (propertize (format "[%s]" label) 'face face)))
                  (ov (make-overlay pos pos buf)))

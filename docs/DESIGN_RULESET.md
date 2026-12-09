@@ -480,15 +480,19 @@ window label scope and never labeled).
 - **Window labels**: drawn on every window in the window label scope
   (selected tab's windows when `tab-bar-mode` is active, else selected
   frame's windows).
-  - Eligible window label: `disbuf-pivot-active-key` face; pressing
-    it displays `buffer` in that window with `type = 'reuse` (binding
-    `inhibit-same-window` to nil if the selected window is chosen).
-  - Ineligible window label: `disbuf-pivot-inactive-key` face;
-    pressing it reports why the window is ineligible (side window,
-    dedicated to `<buf>`, minibuffer, or excluded by
+  - Eligible window label: `disbuf-pivot-active-key-overlay` on the
+    window's overlay and `disbuf-pivot-active-key` in the Windows group;
+    pressing it displays `buffer` in that window with `type = 'reuse`
+    (binding `inhibit-same-window` to nil if the selected window is
+    chosen).
+  - Ineligible window label: `disbuf-pivot-inactive-key-overlay` on the
+    window's overlay and `disbuf-pivot-inactive-key` in the Windows
+    group; pressing it reports why the window is ineligible (side
+    window, dedicated to `<buf>`, minibuffer, or excluded by
     `other-window-prefix`) in the echo area and keeps the prompt open.
-  - The Windows group repeats each window label (with the same face) and
-    that window's buffer name, appending **window label annotations**
+  - The Windows group repeats each window label (using
+    `disbuf-pivot-active-key` or `disbuf-pivot-inactive-key`) and that
+    window's buffer name, appending **window label annotations**
     (styled with `disbuf-pivot-annotation`): `(current)` on the selected
     window (including when ineligible or inhibited), `(reuse)` on any
     window in the window label scope displaying the buffer directly or
@@ -1032,14 +1036,17 @@ dispatch prompt default.
   dispatch prompt labels every window in the window label scope
   (including side windows, windows dedicated to another buffer — which
   remain splittable — and the selected window excluded by
-  `disbuf-pivot-other-window-prefix`).  `disbuf-pivot-active-key` and
-  `disbuf-pivot-inactive-key` already show eligibility (or splittability
-  during split-target selection) on both the overlays and the Windows
-  group, and pressing an ineligible window label reports the exact
-  reason in the echo area while keeping the dispatch prompt open
-  (section 2).  Omitting `(side)`, `(dedicated)`, `(excluded)`, and
-  `(previous)` keeps the Windows group compact and avoids duplicating
-  those faces, echo-area feedback, `Default:`, and header info.
+  `disbuf-pivot-other-window-prefix`).
+  `disbuf-pivot-active-key-overlay` and
+  `disbuf-pivot-inactive-key-overlay` on the overlays and
+  `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key` in the
+  Windows group already show eligibility (or splittability during
+  split-target selection), and pressing an ineligible window label
+  reports the exact reason in the echo area while keeping the dispatch
+  prompt open (section 2).  Omitting `(side)`, `(dedicated)`,
+  `(excluded)`, and `(previous)` keeps the Windows group compact and
+  avoids duplicating those faces, echo-area feedback, `Default:`, and
+  header info.
 
 ## 7. Package prefix commands
 
@@ -1184,13 +1191,15 @@ Package faces follow three rules:
   `disbuf-pivot-annotation` is defined in
   `disbuf-pivot-window-utility.el` (`:group 'disbuf-pivot`), and
   `disbuf-pivot-tab-bar.el` requires `dp-window-utility` to use it.
-- **No `-face` suffix**: all 10 package face names omit the `-face`
+- **No `-face` suffix**: all 12 package face names omit the `-face`
   suffix.
 
 | Face | Default | Group / File | Role |
 |---|---|---|---|
-| `disbuf-pivot-active-key` | `:inherit (bold font-lock-keyword-face)` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active dispatch prompt keys (eligible window labels, splittable windows during split-target selection, executable dispatch actions, the bypass key, window-setting toggles, and the window-settings group toggle) |
-| `disbuf-pivot-inactive-key` | `:inherit shadow` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive dispatch prompt keys (ineligible window labels, unsplittable windows during split-target selection, and unexecutable `"Use caller intent"`) |
+| `disbuf-pivot-active-key` | `:inherit (bold font-lock-keyword-face)` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active dispatch prompt keys in the dispatch prompt menu and echo-area prompt (eligible window labels, splittable windows during split-target selection, executable dispatch actions, the bypass key, window-setting toggles, and the window-settings group toggle) |
+| `disbuf-pivot-inactive-key` | `:inherit shadow` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive dispatch prompt keys in the dispatch prompt menu and echo-area prompt (ineligible window labels, unsplittable windows during split-target selection, and unexecutable `"Use caller intent"`) |
+| `disbuf-pivot-active-key-overlay` | `:inherit disbuf-pivot-active-key` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active window label overlays drawn on windows (eligible windows, or splittable windows during split-target selection) |
+| `disbuf-pivot-inactive-key-overlay` | `:inherit disbuf-pivot-inactive-key` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive window label overlays drawn on windows (ineligible windows, or unsplittable windows during split-target selection) |
 | `disbuf-pivot-annotation` | `:inherit font-lock-type-face` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Shared `(current)`, `(reuse)`, and `(current, reuse)` across frame candidate annotations, the state column of a tab candidate annotation, and window label annotations |
 | `disbuf-pivot-tab-bar-index` | `:inherit font-lock-type-face` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | `[N]` (1-based tab index only) in the state column of a tab candidate annotation |
 | `disbuf-pivot-tab-bar-closed` | `:inherit shadow` | `disbuf-pivot-tab-bar` (`disbuf-pivot-tab-bar.el`) | `(closed)` in the state column of a tab candidate annotation |

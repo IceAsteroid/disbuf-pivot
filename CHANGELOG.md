@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### User-visible Changes
+
+- **Add: Separate faces for window label overlays.**  Add
+  `disbuf-pivot-active-key-overlay` (inheriting
+  `disbuf-pivot-active-key`) and `disbuf-pivot-inactive-key-overlay`
+  (inheriting `disbuf-pivot-inactive-key`) in the `disbuf-pivot`
+  Customize group for window label overlays drawn on windows.  The
+  dispatch prompt menu and echo-area prompt remain on
+  `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key`, so users
+  can customize overlay `:height` or styling without altering the
+  dispatch prompt menu layout.
+
 ## [0.2.0] - 2026-12-09
 
 ### User-visible Changes

@@ -37,9 +37,10 @@ with the user's explicit choice.
 ```
 
 In this example `[3]` is an undisplayable side window, styled with
-`disbuf-pivot-inactive-key`; pressing it reports why in the echo area
-and keeps the dispatch prompt open.  See `docs/DESIGN_RULESET.md` for
-the full
+`disbuf-pivot-inactive-key-overlay` on the window and
+`disbuf-pivot-inactive-key` in the dispatch prompt menu.  Pressing it
+reports why in the echo area and keeps the dispatch prompt open.  See
+`docs/DESIGN_RULESET.md` for the full
 [decision pipeline](docs/DESIGN_RULESET.md#3-decision-pipeline-and-effective-intent),
 [dispatch prompt layout](docs/DESIGN_RULESET.md#5-dispatch-prompt-ui-and-interaction),
 and
@@ -314,8 +315,10 @@ libraries.
 
 | Face | Default inheritance | Role |
 |---|---|---|
-| `disbuf-pivot-active-key` | `bold`, `font-lock-keyword-face` | Active dispatch prompt keys |
-| `disbuf-pivot-inactive-key` | `shadow` | Inactive dispatch prompt keys (ineligible, unsplittable, or unexecutable) |
+| `disbuf-pivot-active-key` | `bold`, `font-lock-keyword-face` | Active dispatch prompt keys in the dispatch prompt menu and echo-area prompt |
+| `disbuf-pivot-inactive-key` | `shadow` | Inactive dispatch prompt keys in the dispatch prompt menu and echo-area prompt (ineligible, unsplittable, or unexecutable) |
+| `disbuf-pivot-active-key-overlay` | `disbuf-pivot-active-key` | Active window label overlays drawn on windows |
+| `disbuf-pivot-inactive-key-overlay` | `disbuf-pivot-inactive-key` | Inactive window label overlays drawn on windows |
 | `disbuf-pivot-annotation` | `font-lock-type-face` | `(current)`, `(reuse)`, and `(current, reuse)` in window label annotations, frame candidate annotations, and the state column of a tab candidate annotation |
 | `disbuf-pivot-tab-bar-index` | `font-lock-type-face` | `[N]` tab index in the state column of a tab candidate annotation |
 | `disbuf-pivot-tab-bar-closed` | `shadow` | `(closed)` in the state column of a tab candidate annotation |
@@ -324,6 +327,10 @@ libraries.
 | `disbuf-pivot-tab-bar-buffer` | `font-lock-doc-face` | Buffer column of a tab candidate annotation |
 | `disbuf-pivot-tab-bar-window` | `font-lock-constant-face` | Window count column of a tab candidate annotation |
 | `disbuf-pivot-tab-bar-group` | `font-lock-comment-face` | Group column of a tab candidate annotation |
+
+Customize `disbuf-pivot-active-key-overlay` and
+`disbuf-pivot-inactive-key-overlay` (for example `:height`) to style or
+resize window label overlays independently of the dispatch prompt menu.
 
 ### Configuration examples
 

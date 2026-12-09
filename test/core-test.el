@@ -116,11 +116,13 @@
       (expect (member '(dp-tab-bar custom-group) members) :to-be-truthy)
       (expect (member '(dp-prefix custom-group) members) :to-be-truthy)))
 
-  (it "defines all 10 Section 8 faces with their groups and defaults, dropping -face suffixes"
+  (it "defines all 12 Section 8 faces with their groups and defaults, dropping -face suffixes"
     (let ((dp-members (get 'disbuf-pivot 'custom-group))
           (tab-members (get 'dp-tab-bar 'custom-group)))
       (dolist (spec '((dp-active-key (bold font-lock-keyword-face) disbuf-pivot)
                       (dp-inactive-key shadow disbuf-pivot)
+                      (dp-active-key-overlay dp-active-key disbuf-pivot)
+                      (dp-inactive-key-overlay dp-inactive-key disbuf-pivot)
                       (dp-annotation font-lock-type-face disbuf-pivot)
                       (dp-tab-bar-index font-lock-type-face dp-tab-bar)
                       (dp-tab-bar-closed shadow dp-tab-bar)
