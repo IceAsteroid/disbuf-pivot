@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### User-visible Changes
 
 - **Remove (Breaking): Drop `ace-window` dependency and automatic
@@ -441,5 +443,6 @@
   headers name the repository, and the README and codification describe
   the behavior and terms.
 
-[Unreleased]: https://github.com/IceAsteroid/disbuf-pivot/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/IceAsteroid/disbuf-pivot/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/IceAsteroid/disbuf-pivot/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/IceAsteroid/disbuf-pivot/releases/tag/v0.1.0
