@@ -560,7 +560,7 @@
 
             ;; 4. Undisplayable selected window on top-level frame:
             ;;    - in noninteractive / executing-kbd-macro -> returns nil (no prompt, no top-level redirect)
-            ;;    - in interactive -> opens dispatch prompt with Default: (None), Fact: selected window cannot display, inactive M-c
+            ;;    - in interactive -> opens dispatch prompt with Default [SPC]: (None), Fact: selected window cannot display, inactive M-c
             (set-window-buffer w1 other)
             (set-window-dedicated-p w1 t)
             (let ((noninteractive t)
@@ -604,7 +604,8 @@
       (unwind-protect
           (progn
             ;; 1. Selected window displays buf, w2 does not, plus side window displays buf ->
-            ;;    Default MUST be nil (selected is ineligible, side is ineligible)!
+            ;;    w2 is the sole eligible window, so Default is w2 (other window) (NOT reuse,
+            ;;    and no window fact because selected and side are ineligible)!
             (set-window-buffer w1 buf)
             (set-window-buffer w2 other)
             (setq side (display-buffer-in-side-window buf '((side . right))))
@@ -618,9 +619,27 @@
                 (expect (display-buffer buf '(nil (reusable-frames . t)))
                         :to-be w2)
                 (expect (plist-get seen-opts :excluded-window) :to-be w1)
-                (expect (plist-get seen-opts :default) :to-be nil)
+                (expect (plist-get seen-opts :default)
+                        :to-equal (list :window w2 :role "other window"))
                 (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
                         :to-be nil)))
+            ;; 1b. With >= 2 eligible windows (neither showing buf), Default MUST be nil
+            (set-window-buffer w2 other)
+            (let ((w3 (split-window w2 nil 'right))
+                  (seen-opts nil))
+              (set-window-buffer w3 other)
+              (unwind-protect
+                  (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                             (lambda (_b a &rest opts)
+                               (setq seen-opts opts)
+                               (list :action 'window :window w2 :alist a))))
+                    (dp-other-window-prefix)
+                    (expect (display-buffer buf '(nil (reusable-frames . t)))
+                            :to-be w2)
+                    (expect (plist-get seen-opts :default) :to-be nil)
+                    (expect (plist-get (plist-get seen-opts :header-info) :window-facts)
+                            :to-be nil))
+                (when (window-live-p w3) (delete-window w3))))
             (when (window-live-p side) (delete-window side))
 
             ;; 2. w2 displays buf -> Default is w2 (reuse), even with reusable-frames pointing elsewhere
@@ -733,7 +752,7 @@
 
             ;; 1c. Driving the real dp-window-utility-dispatch-prompt renderer
             ;;     (not stubbed): after w2 dies as call 1 returns, call 2
-            ;;     renders Default: (None) with no stale Fact: line.
+            ;;     renders Default [SPC]: (None) with no stale Fact: line.
             (let ((w2c (split-window w1 nil 'below))
                   (orig-prompt (symbol-function 'dp-window-utility-dispatch-prompt))
                   (keys (list [?2] [?2]))
@@ -763,9 +782,9 @@
                 (expect (display-buffer buf) :to-be w3)
                 (expect prompt-call :to-be 2)
                 (let ((texts (nreverse menu-texts)))
-                  (expect (nth 0 texts) :to-match "Default: \\[2\\]")
+                  (expect (nth 0 texts) :to-match "Default \\[SPC\\]: \\[2\\]")
                   (expect (nth 0 texts) :to-match "Fact: window \\[2\\] displays the buffer")
-                  (expect (nth 1 texts) :to-match "Default: (None)")
+                  (expect (nth 1 texts) :to-match "Default \\[SPC\\]: (None)")
                   (expect (nth 1 texts) :not :to-match "Fact: window \\[2\\]"))))
 
             ;; 2. All (:window WIN ...) shapes clear on dead-window retry.
@@ -2045,10 +2064,11 @@
                        (kbd "M-b"))))
             ;; 1. disbuf-pivot-other-window-prefix: selected w1 displays buf ->
             ;;    [1] inactive key + (current, reuse) in dp-annotation, no (excluded),
-            ;;    Default: (None) because w1 is ineligible; overlays remain [1]/[2] only.
+            ;;    Default [SPC]: [2] *po* (other window) because w2 is the sole eligible
+            ;;    window (w1 is ineligible); overlays remain [1]/[2] only.
             (dp-other-window-prefix)
             (display-buffer buf)
-            (expect menu-text :to-match "Default: (None)")
+            (expect menu-text :to-match "Default \\[SPC\\]: \\[2\\] \\*po\\* (other window)")
             (expect menu-text :to-match "\\[1\\] \\*pb\\* (current, reuse)")
             (expect menu-text :not :to-match "(excluded)")
             (expect (get-text-property (string-match "\\[1\\]" menu-text) 'face menu-text)
@@ -2084,6 +2104,262 @@
         (when (window-live-p w2) (delete-window w2))
         (kill-buffer buf)
         (kill-buffer other)))))
+
+(describe "disbuf-pivot prefix command dispatch prompt defaults and SPC execution"
+  (after-each
+    (dp-prefix-test--disarm)
+    (dp-action-mode -1))
+
+  (it "handles other-window-prefix sole-eligible, >=2 eligible, 0-eligible Split fair, and retry-to-Split-fair defaults via SPC"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (buf (get-buffer-create "*ow-def-buf*"))
+           (other (get-buffer-create "*ow-def-other*"))
+           (ded (get-buffer-create "*ow-def-ded*")))
+      (set-window-buffer w1 other)
+      (unwind-protect
+          (progn
+            ;; 1. Sole window (0 eligible, 1 splittable) -> Default [SPC]: [f] Split fair (window [1]),
+            ;;    pressing SPC splits immediately with type 'window!
+            (let ((seen-menu nil)
+                  (new-win nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (dp-other-window-prefix)
+                (setq new-win (display-buffer buf)))
+              (expect seen-menu
+                      :to-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])")
+              (expect (window-live-p new-win) :to-be-truthy)
+              (expect new-win :not :to-be w1)
+              (expect (window-buffer new-win) :to-be buf)
+              (expect (car (window-parameter new-win 'quit-restore)) :to-be 'window)
+              (delete-window new-win))
+
+            ;; 2. 2 windows: w1 (selected, excluded) + w2 (sole eligible, not showing buf) ->
+            ;;    Default [SPC]: [2] *ow-def-other* (other window), pressing SPC displays in w2!
+            (let ((w2 (split-window w1 nil 'right))
+                  (seen-menu nil))
+              (set-window-buffer w2 other)
+              (select-window w1)
+              (unwind-protect
+                  (progn
+                    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (&rest _)
+                                 (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                   (setq seen-menu (with-current-buffer mb (buffer-string))))
+                                 [?\s])))
+                      (dp-other-window-prefix)
+                      (expect (display-buffer buf) :to-be w2))
+                    (expect seen-menu
+                            :to-match "Default \\[SPC\\]: \\[2\\] \\*ow-def-other\\* (other window)")
+
+                    ;; 3. w2 dedicated to ded -> 0 eligible, 2 splittable ->
+                    ;;    Default [SPC]: [f] Split fair (choose window); SPC 2 splits w2!
+                    (set-window-buffer w2 ded)
+                    (set-window-dedicated-p w2 t)
+                    (let ((seen-split-menu nil)
+                          (unread-command-events (list ?\s ?2))
+                          (orig-read (symbol-function 'dp-window-utility--read-key-vector))
+                          (new-win nil))
+                      (unwind-protect
+                          (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                                     (lambda (km &optional p)
+                                       (unless seen-split-menu
+                                         (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                           (setq seen-split-menu (with-current-buffer mb (buffer-string)))))
+                                       (funcall orig-read km p))))
+                            (dp-other-window-prefix)
+                            (setq new-win (display-buffer buf)))
+                        (expect seen-split-menu
+                                :to-match "Default \\[SPC\\]: \\[f\\] Split fair (choose window)")
+                        (expect (window-live-p new-win) :to-be-truthy)
+                        (expect (window-buffer new-win) :to-be buf)
+                        (when (window-live-p new-win) (delete-window new-win))))
+
+                    ;; 4. Retry leaving 0 eligible & 1 splittable (w2 dies as call 1 returns) ->
+                    ;;    retry renders Default [SPC]: [f] Split fair (window [1]) and SPC splits!
+                    (set-window-dedicated-p w2 nil)
+                    (set-window-buffer w2 buf)
+                    (let ((orig-prompt (symbol-function 'dp-window-utility-dispatch-prompt))
+                          (prompt-call 0)
+                          (retry-menu nil)
+                          (new-win nil))
+                      (cl-letf (((symbol-function 'dp-window-utility-dispatch-prompt)
+                                 (lambda (b a &rest opts)
+                                   (setq prompt-call (1+ prompt-call))
+                                   (let ((res (apply orig-prompt b a opts)))
+                                     (when (= prompt-call 1)
+                                       (delete-window w2))
+                                     res)))
+                                ((symbol-function 'dp-window-utility--read-key-vector)
+                                 (lambda (&rest _)
+                                   (when (= prompt-call 2)
+                                     (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                       (setq retry-menu (with-current-buffer mb (buffer-string)))))
+                                   [?\s])))
+                        (dp-other-window-prefix)
+                        (setq new-win (display-buffer buf)))
+                      (expect prompt-call :to-be 2)
+                      (expect retry-menu
+                              :to-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])")
+                      (expect (window-live-p new-win) :to-be-truthy)
+                      (expect (window-buffer new-win) :to-be buf)
+                      (when (window-live-p new-win) (delete-window new-win))))
+                (when (window-live-p w2)
+                  (set-window-dedicated-p w2 nil)
+                  (delete-window w2)))))
+        (delete-other-windows)
+        (kill-buffer buf)
+        (kill-buffer other)
+        (kill-buffer ded))))
+
+  (it "offers Split fair on disbuf-pivot-same-window-prefix when 0 eligible and >=1 splittable windows exist"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (buf (get-buffer-create "*sw-sf-buf*"))
+           (ded (get-buffer-create "*sw-sf-ded*")))
+      (set-window-buffer w1 ded)
+      (set-window-dedicated-p w1 t)
+      (unwind-protect
+          (let ((seen-menu nil)
+                (new-win nil))
+            (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                       (lambda (&rest _)
+                         (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                           (setq seen-menu (with-current-buffer mb (buffer-string))))
+                         [?\s])))
+              (dp-same-window-prefix)
+              (setq new-win (display-buffer buf)))
+            (expect seen-menu
+                    :to-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])")
+            (expect (window-live-p new-win) :to-be-truthy)
+            (expect (window-buffer new-win) :to-be buf)
+            (delete-window new-win))
+        (set-window-dedicated-p w1 nil)
+        (delete-other-windows)
+        (kill-buffer buf)
+        (kill-buffer ded))))
+
+  (it "computes other-window-prefix and same-window-prefix defaults cleanly after child-frame redirection"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (buf (get-buffer-create "*ow-cf-buf*"))
+           (other (get-buffer-create "*ow-cf-other*"))
+           (ded (get-buffer-create "*ow-cf-ded*"))
+           (top (selected-frame))
+           (child 'fake-ow-child)
+           (cur-frame child)
+           (orig-live (symbol-function 'frame-live-p))
+           (orig-parent (symbol-function 'frame-parent)))
+      (set-window-buffer w1 other)
+      (unwind-protect
+          (cl-letf (((symbol-function 'selected-frame) (lambda () cur-frame))
+                    ((symbol-function 'frame-parent)
+                     (lambda (f)
+                       (if (eq f child) top (funcall orig-parent f))))
+                    ((symbol-function 'frame-live-p)
+                     (lambda (f) (or (eq f child) (funcall orig-live f))))
+                    ((symbol-function 'select-frame-set-input-focus)
+                     (lambda (f) (setq cur-frame f)))
+                    ((symbol-function 'select-frame)
+                     (lambda (f &optional _norecord) (setq cur-frame f))))
+            ;; 1. Top-level frame has 1 displayable window (all displayable windows eligible) ->
+            ;;    Default [SPC]: [1] *ow-cf-other* (other window), SPC displays in w1!
+            (setq cur-frame child)
+            (let ((seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (dp-other-window-prefix)
+                (expect (display-buffer buf) :to-be w1))
+              (expect seen-menu
+                      :to-match "Default \\[SPC\\]: \\[1\\] \\*ow-cf-other\\* (other window)"))
+
+            ;; 2. Top-level frame has 2 displayable windows (neither showing buf) ->
+            ;;    Default [SPC]: (None) and SPC is inactive!
+            (set-window-buffer w1 other)
+            (let ((w2 (split-window w1 nil 'right))
+                  (seen-menu nil)
+                  (msgs nil)
+                  (keys (list [?\s] [?2])))
+              (set-window-buffer w2 other)
+              (unwind-protect
+                  (progn
+                    (setq cur-frame child)
+                    (cl-letf (((symbol-function 'message)
+                               (lambda (fmt &rest args)
+                                 (push (apply #'format fmt args) msgs)))
+                              ((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (&rest _)
+                                 (unless seen-menu
+                                   (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                     (setq seen-menu (with-current-buffer mb (buffer-string)))))
+                                 (pop keys))))
+                      (dp-other-window-prefix)
+                      (expect (display-buffer buf) :to-be w2))
+                    (expect seen-menu :to-match "Default \\[SPC\\]: (None)")
+                    (expect (cl-some
+                             (lambda (m)
+                               (string= m "disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"))
+                             msgs)
+                            :to-be-truthy))
+                (when (window-live-p w2) (delete-window w2))))
+
+            ;; 3. Top-level frame has 0 displayable (1 dedicated, splittable) window ->
+            ;;    Default [SPC]: [f] Split fair (window [1]) and SPC splits!
+            (set-window-buffer w1 ded)
+            (set-window-dedicated-p w1 t)
+            (setq cur-frame child)
+            (let ((seen-menu nil)
+                  (new-win nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (dp-other-window-prefix)
+                (setq new-win (display-buffer buf)))
+              (expect seen-menu
+                      :to-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])")
+              (expect (window-live-p new-win) :to-be-truthy)
+              (expect (window-buffer new-win) :to-be buf)
+              (delete-window new-win))
+
+            ;; 4. same-window-prefix after child-frame redirection when the top-level
+            ;;    frame has 0 displayable (1 dedicated, splittable) window ->
+            ;;    Default [SPC]: [f] Split fair (window [1]) and SPC splits!
+            (set-window-buffer w1 ded)
+            (set-window-dedicated-p w1 t)
+            (setq cur-frame child)
+            (let ((seen-menu nil)
+                  (new-win nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (dp-same-window-prefix)
+                (setq new-win (display-buffer buf)))
+              (expect seen-menu
+                      :to-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])")
+              (expect seen-menu :to-match "Fact: selected window cannot display")
+              (expect (window-live-p new-win) :to-be-truthy)
+              (expect (window-frame new-win) :to-be top)
+              (expect (window-buffer new-win) :to-be buf)
+              (delete-window new-win)))
+        (set-window-dedicated-p w1 nil)
+        (delete-other-windows)
+        (kill-buffer buf)
+        (kill-buffer other)
+        (kill-buffer ded)))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("dp-" . "disbuf-pivot-"))

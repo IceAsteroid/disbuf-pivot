@@ -147,12 +147,13 @@ reason below.
   one dedicated to `buffer`), `disbuf-pivot` calls
   `window--display-buffer` directly rather than delegating blindly to
   `display-buffer-same-window` (and marks `[M-c]` inactive when
-  `disbuf-pivot-same-window` resolves to `ask` for lone
-  `display-buffer-same-window` on a dedicated-to-self selected window);
-  for explicit `display-buffer-same-window` when `inhibit-same-window`
-  is nil and the selected window is a live non-dedicated side window,
-  the package returns nil (Respect) so Emacs displays in that side
-  window as requested (section 4).
+  `disbuf-pivot-same-window` resolves to `ask` for
+  `display-buffer-same-window` with no runnable function in the caller's
+  fallback chain on a dedicated-to-self selected window); for explicit
+  `display-buffer-same-window` when `inhibit-same-window` is nil and the
+  selected window is a live non-dedicated side window, the package
+  returns nil (Respect) so Emacs displays in that side window as
+  requested (section 4).
 - Splitting a constituent of an atomic window (`window-atom`) splits the
   atomic window's root, creating a sibling outside the atom.
 
@@ -272,8 +273,8 @@ flowchart TD
         preferred reusable window if visible — `[KEY] BUFFER (reuse)`
         when eligible in the window label scope, `"Reuse in frame
         \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` when
-        on the selected frame yet ineligible — else `"Use caller
-        intent"` / other-window fallback).
+        on the selected frame yet ineligible — else `[M-c] Use caller
+        intent (other window)`; see section 5).
      4. Otherwise (**no preference**): run `disbuf-pivot-action-functions`
         in order (default: regulated `display-buffer-reuse-window`,
         regulated `display-buffer-same-window`, then
@@ -308,9 +309,13 @@ non-nil result decides the display.
   is the selected window `(selected window)`) when the selected window
   is displayable and `inhibit-same-window` is nil, returning `nil`
   otherwise so the next function in the list runs.
-  `disbuf-pivot-action-choose-window` opens the dispatch prompt.  Any
-  other added action function is called directly as a display primitive
-  via `funcall` with `(buffer alist)`.
+  `disbuf-pivot-action-choose-window` opens the dispatch prompt with
+  `[M-c]` inactive (its dispatch prompt default is the
+  `disbuf-pivot-window-utility-split-fair` split action when zero
+  eligible windows and at least one splittable window exist in the
+  window label scope, or `(None)` otherwise; see section 5).  Any other
+  added action function is called directly as a display primitive via
+  `funcall` with `(buffer alist)`.
 - **Bypass key (`M-b`, nil choice)**: pressing `M-b` inside a regulated
   handler (when `disbuf-pivot-reuse` or `disbuf-pivot-same-window` asks)
   or inside `disbuf-pivot-action-choose-window` exits the entire
@@ -345,28 +350,29 @@ display path must pass the exact `TYPE` below:
 Cross-cutting entries (section 9) apply in addition to the row below.
 In every dispatch prompt, every displayable window in the window label
 scope is eligible (section 2), split actions and the bypass key are
-always available, and caller buffer info (`Caller buffer: "<name>"
+always available, caller buffer info (`Caller buffer: "<name>"
 [<major-mode>]`) appears above `Caller intent:` when `caller-buffer` is
-enabled in `disbuf-pivot-header-info`.
+enabled in `disbuf-pivot-header-info`, and the dispatch prompt default
+follows the consolidated priority rules in section 5.
 
 | Effective intent | Behavior | Dispatch prompt default | Header info |
 |---|---|---|---|
-| Same-window, selected displayable, no `inhibit-same-window` | `disbuf-pivot-same-window`: displays in selected window (`'reuse`, no prompt) when resolving to `auto`; shows dispatch prompt when resolving to `ask` (when the selected window is dedicated to `buffer` and `display-buffer-same-window` has no later function in the caller's fallback chain, `[M-c]` uses `disbuf-pivot-inactive-key` with echo-area rationale `"selected window is dedicated"`, while `[KEY]`, `Default:`, and caller's fallback chains remain active) | Selected window `(same window)` (when asking), else — | Caller intent: `"same window"` (when asking), else None |
+| Same-window, selected displayable, no `inhibit-same-window` | `disbuf-pivot-same-window`: displays in selected window (`'reuse`, no prompt) when resolving to `auto`; shows dispatch prompt when resolving to `ask` (when the selected window is dedicated to `buffer` and no runnable function follows in the caller's fallback chain — skipping inapplicable `display-buffer-no-window` — `[M-c]` uses `disbuf-pivot-inactive-key` with echo-area rationale `"selected window is dedicated"`, while `[KEY]`, `Default [SPC]:`, and runnable functions in the caller's fallback chain remain active) | Selected window `(same window)` (when asking), else — | Caller intent: `"same window"` (when asking), else None |
 | Same-window, selected live non-dedicated side window, no `inhibit-same-window` | Respect: return nil without consulting `disbuf-pivot-same-window`; no prompt (e.g. `dirvish-side` inside `dirvish-save-dedication`) | — | None |
-| Same-window, selected undisplayable (including dedicated side window), no `inhibit-same-window` | Dispatch prompt | None | Caller intent: `"same window"`; window fact: `"selected window cannot display"` |
-| Same-window conflict (`display-buffer-same-window` + `inhibit-same-window`) | Report conflict; `disbuf-pivot-same-window-conflict` chooses same window (`inhibit-same-window` bound to nil) or shows dispatch prompt | Selected window `(same window)` (choosing it binds `inhibit-same-window` to nil) | Caller intent: `"same window"` + source-labeled entry `"<source>: inhibit same window"` (or Caller intent: `"same window, inhibit same window"` if self-contradictory) |
-| No preference (default `disbuf-pivot-action-functions`) | 1. Reuse if visible (`disbuf-pivot-reuse`: `auto` / `ask` / conditional); 2. Selected window if displayable (`disbuf-pivot-same-window`: `auto` / `ask` / conditional); 3. Dispatch prompt (see section 3 for custom `disbuf-pivot-action-functions`) | Preferred reusable window `(reuse)` (when asking on reuse; `"Reuse in frame \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` when on the selected frame yet ineligible), selected window `(selected window)` (when asking on same-window), else None | Caller intent: `"no preference"`; window fact: `"windows X display the buffer"` (when asking on reuse) or `"selected window cannot display"` (when selected window cannot display) |
-| Other-window (empty caller's function list + `inhibit-same-window`, including `ACTION t` and `'other-window`) | Dispatch prompt (selected window remains eligible; choosing it binds `inhibit-same-window` to nil) | Preferred reusable window if visible (`(reuse)` if eligible in scope, `"Reuse in frame \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` if on the selected frame yet ineligible), else `"Use caller intent"` / other-window fallback | Caller intent: `"other window"`; window fact: reusable windows if any |
+| Same-window, selected undisplayable (including dedicated side window), no `inhibit-same-window` | Dispatch prompt; skip inapplicable `display-buffer-no-window` (when `allow-no-window` is nil) to check the caller's fallback chain and mark `[M-c]` inactive if no runnable function remains | `[M-c] Use caller intent (<next runnable fallback effect>)` when a runnable function follows in the caller's fallback chain; else "Split fair" when zero eligible and at least one splittable window exist, else `(None)` (section 5) | Caller intent: `"same window"`; window fact: `"selected window cannot display"` |
+| Same-window conflict (`display-buffer-same-window` + `inhibit-same-window`) | Report conflict; `disbuf-pivot-same-window-conflict` = `same-window` displays in the selected window when displayable (binding `inhibit-same-window` to nil, no prompt); otherwise (`ask`, or undisplayable selected window) shows dispatch prompt (choosing the selected window binds `inhibit-same-window` to nil; `[M-c]` is active only when a runnable function follows in the caller's fallback chain) | `(None)` across all prompting subcases (selected window displayable or undisplayable, with or without a caller's fallback chain; section 5) | Caller intent: `"same window"` + source-labeled entry `"<source>: inhibit same window"` (or Caller intent: `"same window, inhibit same window"` if self-contradictory); window fact: `"selected window cannot display"` when undisplayable |
+| No preference (default `disbuf-pivot-action-functions`) | 1. Reuse if visible (`disbuf-pivot-reuse`: `auto` / `ask` / conditional); 2. Selected window if displayable (`disbuf-pivot-same-window`: `auto` / `ask` / conditional); 3. `disbuf-pivot-action-choose-window` dispatch prompt (see section 3 for custom `disbuf-pivot-action-functions`) | Preferred reusable window `(reuse)` (when asking on reuse; `"Reuse in frame \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` when on the selected frame yet ineligible), selected window `(selected window)` (when asking on same-window), else "Split fair" when zero eligible and at least one splittable window exist, else `(None)` (section 5) | Caller intent: `"no preference"`; window fact: `"windows X display the buffer"` (when asking on reuse) or `"selected window cannot display"` (when selected window cannot display) |
+| Other-window (empty caller's function list + `inhibit-same-window`, including `ACTION t` and `'other-window`) | Dispatch prompt (selected window remains eligible; choosing it binds `inhibit-same-window` to nil) | Preferred reusable window if visible (`(reuse)` if eligible in scope, `"Reuse in frame \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` if on the selected frame yet ineligible), else `[M-c] Use caller intent (other window)` (section 5) | Caller intent: `"other window"`; window fact: reusable windows if any |
 | Reuse (`display-buffer-reuse-window` / `display-buffer-reuse-mode-window`), match found | `disbuf-pivot-reuse`: reuses (`'reuse`, no prompt) when resolving to `auto`; marks matching windows and shows dispatch prompt when resolving to `ask` (`display-buffer-reuse-mode-window` matches Emacs 31.1's `(or (not (window-dedicated-p win)) (eq buffer (window-buffer win)))` rather than excluding `window-side`, so dedicated side windows showing another buffer remain protected while a same-buffer or non-dedicated side window is governed by `disbuf-pivot-reuse`) | Preferred reusable window `(reuse)` (`"Reuse in frame \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` when on the selected frame yet ineligible) | Caller intent: `"reuse"`; window fact: `"windows X display the buffer"` |
-| Reuse, no match, no fallback | Dispatch prompt | None | Caller intent: `"reuse"`; window fact: `"no window displays the buffer"` |
-| Reuse, no match, with fallback | Re-classify by the next function in the caller's function list (section 3) | Per effective fallback row (or `"Use caller intent"`) | Caller intent: full chain, e.g. `"reuse; else new frame"` |
-| New-window (`display-buffer-pop-up-window`) | Dispatch prompt (all displayable windows remain eligible) | `"Use caller intent"` | Caller intent: `"new window"` |
-| Use some window (`display-buffer-use-some-window`) | Dispatch prompt | `"Use caller intent"` | Caller intent: `"some window"` |
-| Use least recent window (`display-buffer-use-least-recent-window`) | Dispatch prompt (all displayable windows remain eligible) | `"Use caller intent"` | Caller intent: `"a recently unused window"` |
-| Previous window (`display-buffer-in-previous-window`) | Dispatch prompt; highlight `previous-window` (dereferencing variable symbols) or previous-buffer windows; consult `disbuf-pivot-reuse` when none is usable | Preferred previous window if usable, else `"Use caller intent"` | Caller intent: `"previous window X"` or `"a window that previously showed the buffer"` |
-| Relative placement (`display-buffer-in-direction`, `display-buffer-below-selected`, `display-buffer-at-bottom`) | Dispatch prompt; leave side windows as-is | `"Use caller intent"` | Caller intent: `"direction X"`, `"below the selected window"`, or `"at the bottom of the frame"` |
-| Full frame (`display-buffer-full-frame`) | Dispatch prompt; window labels display normally without deleting other windows; `"Display full frame"` runs `display-buffer-full-frame` | `"Display full frame"` | Caller intent: `"full frame, other windows will be deleted"` |
-| Tab or frame action (or dynamic/alist `pop-up-frames` / `tab-name` / `tab-group`) | Tab prompt or frame prompt (section 6); existing target then runs dispatch prompt; new target displays in its selected window (`'tab`/`'frame`) | First displayable window displaying buffer in target, else target's displayable selected window, else None | Caller intent: caller's ACTION (e.g. `"existing tab X"`, `"new tab"`, `"existing frame"`, `"new frame"`, or chain); Path: chosen frame/tab with quoted names |
+| Reuse, no match, no fallback | Dispatch prompt | "Split fair" when zero eligible and at least one splittable window exist, else `(None)` (section 5) | Caller intent: `"reuse"`; window fact: `"no window displays the buffer"` |
+| Reuse, no match, with fallback | Re-classify by the next function in the caller's function list (section 3) | Per effective fallback row (section 5) | Caller intent: full chain, e.g. `"reuse; else new frame"` |
+| New-window (`display-buffer-pop-up-window`) | Dispatch prompt (all displayable windows remain eligible) | `[M-c] Use caller intent (new window)` | Caller intent: `"new window"` |
+| Use some window (`display-buffer-use-some-window`) | Dispatch prompt | `[M-c] Use caller intent (some window)` | Caller intent: `"some window"` |
+| Use least recent window (`display-buffer-use-least-recent-window`) | Dispatch prompt (all displayable windows remain eligible) | `[M-c] Use caller intent (a recently unused window)` | Caller intent: `"a recently unused window"` |
+| Previous window (`display-buffer-in-previous-window`) | Dispatch prompt; highlight `previous-window` (dereferencing variable symbols) or previous-buffer windows; consult `disbuf-pivot-reuse` when none is usable; if neither matches, skip inapplicable `display-buffer-no-window` (when `allow-no-window` is nil) to check the caller's fallback chain and mark `[M-c]` inactive if no runnable function remains | Preferred previous window `(previous window)` if usable (`"Reuse in frame \"NAME\""` on another frame); else per Reuse match row when a reusable window exists; else `[M-c] Use caller intent (<next runnable fallback effect>)` when a runnable function follows in the caller's fallback chain; else "Split fair" when zero eligible and at least one splittable window exist, else `(None)` (section 5) | Caller intent: `"previous window X"` or `"a window that previously showed the buffer"` |
+| Relative placement (`display-buffer-in-direction`, `display-buffer-below-selected`, `display-buffer-at-bottom`) | Dispatch prompt; leave side windows as-is | `[M-c] Use caller intent (<effect>)` | Caller intent: `"direction X"`, `"below the selected window"`, or `"at the bottom of the frame"` |
+| Full frame (`display-buffer-full-frame`) | Dispatch prompt; window labels display normally without deleting other windows; `"Display full frame"` runs `display-buffer-full-frame` | `[M-c] Display full frame` | Caller intent: `"full frame, other windows will be deleted"` |
+| Tab or frame action (or dynamic/alist `pop-up-frames` / `tab-name` / `tab-group`) | Tab prompt or frame prompt (section 6); existing target then runs dispatch prompt; new target displays in its selected window (`'tab`/`'frame`) | First displayable window displaying buffer in target `(reuse)`, else target's displayable selected window `(selected window)`, else "Split fair" when zero eligible and at least one splittable window exist, else `(None)` (section 5) | Caller intent: caller's ACTION (e.g. `"existing tab X"`, `"new tab"`, `"existing frame"`, `"new frame"`, or chain); Path: chosen frame/tab with quoted names |
 | Fixed place (`display-buffer-in-side-window`, `display-buffer-in-atom-window`, `display-buffer-in-child-frame`) | Respect: return nil; no prompt | — | None |
 | No display (`display-buffer-no-window` + `allow-no-window`) | Return `fail`; no prompt | — | None |
 | Excluded buffer / cannot-prompt / uncovered function | Return nil; no prompt | — | None |
@@ -391,7 +397,7 @@ window label scope and never labeled).
 | Caller buffer: "*grep*" [grep-mode]                                           |  <- caller buffer info
 | Caller intent: direction right, preserve size, a 20-line window               |  <- caller intent info
 | base action: dedicated                                                        |  <- source-labeled entries (when present)
-| Default: [M-c] Use caller intent (direction right)                            |  <- dispatch prompt default (always shown)
+| Default [SPC]: [M-c] Use caller intent (direction right)                      |  <- dispatch prompt default (always shown)
 |-------------------------------------------------------------------------------|
 | Windows               | Dispatch actions          | Window settings           |
 | [1] main.el (current) | Split                     | [M-0] All (on)            |
@@ -507,7 +513,7 @@ window label scope and never labeled).
     `(dedicated)`, `(excluded)`, or `(previous)`): eligibility relies on
     `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key` plus
     echo-area feedback on press, and a preferred `previous-window`
-    appears in `Default:` and header info.
+    appears in `Default [SPC]:` and header info.
 
 ### Dispatch action list and split-target selection
 
@@ -544,22 +550,26 @@ dispatch prompt menu groups, not dispatch actions):
     the current prompt (or `[M-c]` carries a reuse dispatch action or
     the other-window fallback), the key uses `disbuf-pivot-active-key`.
   - When it cannot run (an empty caller's function list with no reuse
-    dispatch action or other-window fallback; lone
-    `display-buffer-same-window` under a same-window conflict, an
-    undisplayable selected window, or a dedicated-to-self selected
-    window when `disbuf-pivot-same-window` resolves to `ask`; lone
-    `display-buffer-reuse-window`, `display-buffer-reuse-mode-window`,
-    or `display-buffer-in-previous-window` with no match; a dispatch
-    prompt opened after choosing an existing tab or frame; or any
-    package prefix command), it remains visible with
-    `disbuf-pivot-inactive-key`; pressing `M-c` reports the rationale in
-    the echo area and keeps the dispatch prompt open (mirroring
-    ineligible window labels).  In the dedicated-to-self lone
-    `display-buffer-same-window` case, the echo-area rationale is
+    dispatch action or other-window fallback;
+    `display-buffer-same-window` with no runnable function in the
+    caller's fallback chain — skipping inapplicable
+    `display-buffer-no-window` when `allow-no-window` is nil — under a
+    same-window conflict, an undisplayable selected window, or a
+    dedicated-to-self selected window when `disbuf-pivot-same-window`
+    resolves to `ask`; lone `display-buffer-reuse-window` or
+    `display-buffer-reuse-mode-window` with no match;
+    `display-buffer-in-previous-window` with no match and no runnable
+    function in the caller's fallback chain; a dispatch prompt opened
+    after choosing an existing tab or frame; or any package prefix
+    command), it remains visible with `disbuf-pivot-inactive-key`;
+    pressing `M-c` reports the rationale in the echo area and keeps the
+    dispatch prompt open (mirroring ineligible window labels).  In the
+    dedicated-to-self `display-buffer-same-window` case with no runnable
+    function in the caller's fallback chain, the echo-area rationale is
     `"selected window is dedicated"` because Emacs 31.1's
     `display-buffer-same-window` rejects any `window-dedicated-p`
-    window, while `[KEY]`, `Default:`, and caller's fallback chains
-    remain active.
+    window, while `[KEY]`, `Default [SPC]:`, and runnable functions in
+    the caller's fallback chain remain active.
 - **Other**:
   - `"Leave undisplayed"` (returns `fail`) **only** when
     `allow-no-window` is non-nil.
@@ -571,6 +581,14 @@ dispatch prompt menu groups, not dispatch actions):
 
 ### Key precedence and collision rules
 
+- **Reserved keys**: `C-g` and `C-M-g` (abort), `DEL` (cancel a
+  multi-key prefix or return from split-target selection), `ESC` (Meta
+  prefix), and `SPC` (fixed default key) are always reserved.
+  `disbuf-pivot-window-keys` and `disbuf-pivot-split-actions` skip them,
+  and scroll bindings cannot capture `SPC`.  `SPC` is bound in the
+  dispatch prompt only outside multi-key input and split-target
+  selection, preserving Emacs type-ahead (never calling
+  `discard-input`).
 - Configured window label keys and split action keys win.  Window labels
   skip keys already taken by split actions.
 - Package dispatch actions use Meta-letter defaults: `M-c` (`"Use caller
@@ -586,9 +604,9 @@ dispatch prompt menu groups, not dispatch actions):
   - `M-6`: `window-size`
 - An absent window-setting entry has no toggle and its digit is not
   reused by other entries (preserving positional muscle memory).
-- If any package default key collides with a user window label or split
-  action key or another assigned key, assign the next free key of the
-  same kind (Meta-letter for dispatch actions, Meta-digit for toggles;
+- If any package default Meta key collides with a user window label or
+  split action key or another assigned key, assign the next free key of
+  the same kind (Meta-letter for dispatch actions, Meta-digit for toggles;
   if every key of that kind is taken, fall back to an unassigned `C-M-`
   key of the same kind).
 
@@ -608,35 +626,51 @@ dispatch prompt menu header
 │   └── window facts (window-facts)           -> Fact: ...
 │       ├── Fact: selected window cannot display
 │       └── Fact: windows X display the buffer
-└── dispatch prompt default (always shown: Default: [KEY] ... (role/effect), or Default: (None))
+└── dispatch prompt default (always shown: Default [SPC]: [KEY] ... (role/effect), or Default [SPC]: (None))
 ```
 
 - The dispatch prompt menu header sits above the three horizontal
   dispatch prompt menu groups and appears only when the dispatch prompt
   runs (unprompted display shows no dispatch prompt menu header).
 - The **dispatch prompt default is always displayed** in the dispatch
-  prompt menu header regardless of `disbuf-pivot-header-info` (it is
-  never hidden):
-  - When the dispatch prompt default is a window: `Default: [KEY] BUFFER
-    (role)` (e.g. `(reuse)`, `(selected window)`, `(same window)`,
-    `(previous window)`).
-  - When it is a dispatch action: `Default: [M-c] Use caller intent
-    (effect)` (or `Default: [M-c] Display full frame`, `Default: [M-c]
-    Reuse in frame "NAME"`, `Default: [M-c] Reuse window "<buf>"`).
-  - When no dispatch prompt default applies: `Default: (None)` (in
-    `shadow`).
+  prompt menu header (and in the echo-area prompt) regardless of
+  `disbuf-pivot-header-info` (it is never hidden):
+  - When an executable dispatch prompt default applies, it renders as
+    `Default [SPC]: <choice>` with `"Default "` and `": "` in `bold`,
+    and inner `SPC` and the listed key (`1`, `f`, `M-c`) in
+    `disbuf-pivot-active-key` (leaving `[` and `]` unpropertized):
+    - Window: `Default [SPC]: [KEY] BUFFER (role)` (e.g. `(reuse)`,
+      `(selected window)`, `(same window)`, `(previous window)`,
+      `(other window)`).
+    - Dispatch action: `Default [SPC]: [M-c] Use caller intent (effect)`
+      (or `Default [SPC]: [M-c] Display full frame`, `Default [SPC]:
+      [M-c] Reuse in frame "NAME"`, `Default [SPC]: [M-c] Reuse window
+      "<buf>"`).
+    - Split action (`disbuf-pivot-window-utility-split-fair`):
+      `Default [SPC]: [KEY] <description> (window [W])` (default `[f]
+      Split fair (window [1])`) when 1 splittable window exists, or
+      `Default [SPC]: [KEY] <description> (choose window)` (default `[f]
+      Split fair (choose window)`) when 2 or more splittable windows
+      exist.
+  - When no executable dispatch prompt default applies, it renders as
+    `Default [SPC]: (None)` with `[SPC]` in `disbuf-pivot-inactive-key`
+    and `(None)` in `shadow` (consistent with ineligible window labels
+    and inactive `[M-c]`).  In
+    `disbuf-pivot-window-utility-dispatch-prompt`, a string `:default`
+    never advertises an active `[SPC]` (styling `[SPC]` with
+    `disbuf-pivot-inactive-key`).
 - **`disbuf-pivot-header-info`** (default `t`) controls which parts of
   header info appear:
   - `t`: show all five (`caller-buffer`, `caller-intent`,
     `source-entries`, `placement-path`, `window-facts`) whenever
     non-empty.
-  - `nil`: hide all header info, leaving only `Default:`.
+  - `nil`: hide all header info, leaving only `Default [SPC]:`.
   - A list (Customize `set`) of any subset of `caller-buffer`,
     `caller-intent`, `source-entries`, `placement-path`, and
     `window-facts`: show only the listed parts.
   - Echo-area feedback (pressing an ineligible window label, an
-    unexecutable `M-c`, or a same-window conflict warning) is unaffected
-    by this option.
+    unexecutable `M-c`, an inactive `SPC`, or a same-window conflict
+    warning) is unaffected by this option.
 - **Content of each part of header info**:
   1. **Caller buffer info (`caller-buffer`)**: rendered at the top of
      the dispatch prompt menu header above `Caller intent:` across all
@@ -695,6 +729,130 @@ dispatch prompt menu header
   and applicability notes (the window-settings group shows when each
   window-setting entry applies).
 
+### Dispatch prompt default
+
+**Key behavior (`SPC`):**
+
+- `SPC` is the fixed default key (no user option).  It is bound in the
+  dispatch prompt only outside multi-key input and split-target
+  selection, preserving Emacs type-ahead (never calling
+  `discard-input`).
+- When an executable dispatch prompt default applies, `SPC` executes the
+  window label, dispatch action, or split action shown as the dispatch
+  prompt default, honoring window-setting toggles (`M-0`, `M-1`–`M-6`).
+- When no executable dispatch prompt default applies (including a string
+  `:default` passed to `disbuf-pivot-window-utility-dispatch-prompt`),
+  `SPC` echoes
+  `"disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"` and
+  keeps the dispatch prompt open.
+- In `disbuf-pivot-window-utility-dispatch-prompt`, ineligible `:window`
+  `:default` specs are always rejected and never treated as an
+  executable dispatch prompt default.
+
+**Priority rules (evaluated in order):**
+
+1. **Same-window conflict** (`display-buffer-same-window` +
+   `inhibit-same-window`): always `Default [SPC]: (None)` across all
+   prompting subcases (selected window displayable or undisplayable,
+   with or without a caller's fallback chain, whether
+   `disbuf-pivot-same-window-conflict` is `ask` or `same-window` on an
+   undisplayable selected window).
+2. **Preferred window applies**:
+   - Reuse match asking (`display-buffer-reuse-window`,
+     `display-buffer-reuse-mode-window`, regulated
+     `display-buffer-reuse-window` in `disbuf-pivot-action-functions`,
+     `display-buffer-in-previous-window` reuse fallback, or empty
+     caller's function list with `inhibit-same-window`): preferred
+     reusable window (`[KEY] BUFFER (reuse)`, or `[M-c] Reuse in frame
+     "NAME"`, or `[M-c] Reuse window "<buf>"`).
+   - Same-window asking: explicit `display-buffer-same-window` with
+     displayable selected window -> `[KEY] BUFFER (same window)`;
+     regulated `display-buffer-same-window` in
+     `disbuf-pivot-action-functions` -> `[KEY] BUFFER (selected
+     window)`.
+   - Usable previous window (`display-buffer-in-previous-window`):
+     preferred previous window (`[KEY] BUFFER (previous window)` on the
+     selected frame, else `[M-c] Reuse in frame "NAME"`).
+   - Existing tab or frame target: first displayable window displaying
+     buffer `(reuse)`, else target's displayable selected window
+     `(selected window)`.
+   - `disbuf-pivot-other-window-prefix`: first eligible window
+     displaying buffer in the window label scope `(reuse)`, else the
+     sole eligible window in the window label scope `[KEY] BUFFER (other
+     window)` when exactly 1 eligible window exists.
+3. **`[M-c]` is active** (no conflict and no preferred window default):
+   - Primary intent (`display-buffer-pop-up-window`,
+     `display-buffer-use-some-window`,
+     `display-buffer-use-least-recent-window`,
+     `display-buffer-in-direction`, `display-buffer-below-selected`,
+     `display-buffer-at-bottom`, or empty caller's function list with
+     `inhibit-same-window` and no reuse -> `[M-c] Use caller intent
+     (<effect>)`; `display-buffer-full-frame` -> `[M-c] Display full
+     frame`).
+   - Caller's fallback chain for `display-buffer-same-window` (when
+     `inhibit-same-window` is nil and the selected window is
+     undisplayable) and unmatched `display-buffer-in-previous-window`:
+     skip any inapplicable `display-buffer-no-window` (when
+     `allow-no-window` is nil) to find the next runnable function in the
+     caller's fallback chain; if none remains, mark `[M-c]` inactive
+     (falling through to rule 4); otherwise keep `[M-c]` active and set
+     the dispatch prompt default to `[M-c] Use caller intent (<next
+     runnable fallback effect>)`.
+4. **`[M-c]` is inactive** (no conflict and no preferred window default):
+   - When zero eligible windows and at least one splittable window exist
+     in the window label scope and
+     `disbuf-pivot-window-utility-split-fair` is present in
+     `disbuf-pivot-split-actions`, offer that split action as the
+     dispatch prompt default:
+     - 1 splittable window: `[KEY] <description> (window [W])` (default
+       `[f] Split fair (window [1])`), splitting immediately on `SPC` or
+       its key.
+     - 2 or more splittable windows: `[KEY] <description> (choose
+       window)` (default `[f] Split fair (choose window)`), entering
+       split-target selection on `SPC` or its key.
+   - Otherwise (at least 1 eligible window, 0 splittable windows, or
+     `disbuf-pivot-window-utility-split-fair` absent from
+     `disbuf-pivot-split-actions`): `Default [SPC]: (None)`.
+- **Dead-window retries**: in `disbuf-pivot-action--prompt-and-display`,
+  a dead `:window` or `reuse-other-frame` default is cleared to `nil` on
+  retry, producing `Default [SPC]: (None)` while at least one eligible
+  window remains, and applying rule 4 ("Split fair") if the retry leaves
+  zero eligible and at least one splittable window with `[M-c]`
+  inactive.
+
+**Consolidated dispatch prompt default table:**
+
+In this document's tables and summaries, "Split fair" refers to priority
+rule 4 above (when `disbuf-pivot-window-utility-split-fair` is present
+in `disbuf-pivot-split-actions`).
+
+| Origin / Intent | Condition | `[M-c]` | Dispatch prompt default |
+|---|---|---|---|
+| **Package prefix commands** | | | |
+| `disbuf-pivot-same-window-prefix` | Selected window undisplayable | Inactive | "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
+| `disbuf-pivot-other-window-prefix` | Eligible window in scope displays buffer | Inactive | `[KEY] BUFFER (reuse)` |
+| `disbuf-pivot-other-window-prefix` | No eligible window displays buffer; exactly 1 eligible window in scope | Inactive | `[KEY] BUFFER (other window)` |
+| `disbuf-pivot-other-window-prefix` | No eligible window displays buffer; ≥2 eligible windows in scope | Inactive | `(None)` |
+| `disbuf-pivot-other-window-prefix` | 0 eligible windows in scope | Inactive | "Split fair" if ≥1 splittable, else `(None)` |
+| `disbuf-pivot-other-tab-prefix` / `disbuf-pivot-other-frame-prefix` (existing target) | Target has displayable window displaying buffer / displayable selected window / other eligible / 0 eligible | Inactive | `[KEY] BUFFER (reuse)`, else `[KEY] BUFFER (selected window)`, else `(None)` if ≥1 eligible, else "Split fair" if ≥1 splittable, else `(None)` |
+| **No-preference calls (`disbuf-pivot-action-functions`)** | | | |
+| Regulated `display-buffer-reuse-window` (`ask`) | Preferred reusable window eligible in scope / other frame / same-frame ineligible | Inactive (in-scope) / Active (reuse dispatch action) | `[KEY] BUFFER (reuse)` / `[M-c] Reuse in frame "NAME"` / `[M-c] Reuse window "<buf>"` |
+| Regulated `display-buffer-same-window` (`ask`) | Displayable selected window | Inactive | `[KEY] BUFFER (selected window)` |
+| `disbuf-pivot-action-choose-window` | ≥1 eligible / 0 eligible | Inactive | `(None)` if ≥1 eligible; else "Split fair" if ≥1 splittable, else `(None)` |
+| **Explicit caller intent** | | | |
+| Same-window conflict (`display-buffer-same-window` + `inhibit-same-window`) | Any prompting subcase (displayable or undisplayable, with or without caller's fallback chain) | Active if a runnable function follows in the caller's fallback chain, else Inactive | `(None)` (never "Split fair") |
+| `display-buffer-same-window` (`ask`, no `inhibit-same-window`) | Displayable selected window | Active (or Inactive if dedicated to `buffer` with no runnable function in the caller's fallback chain) | `[KEY] BUFFER (same window)` |
+| `display-buffer-same-window` (no `inhibit-same-window`, selected window undisplayable) | Runnable function follows in the caller's fallback chain / none remains | Active / Inactive | `[M-c] Use caller intent (<next runnable fallback effect>)` / "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
+| `display-buffer-reuse-window` / `display-buffer-reuse-mode-window` (`ask`) | Match found | Active | `[KEY] BUFFER (reuse)` / `[M-c] Reuse in frame "NAME"` / `[M-c] Reuse window "<buf>"` |
+| `display-buffer-reuse-window` / `display-buffer-reuse-mode-window` | No match, no fallback | Inactive | "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
+| Empty caller's function list + `inhibit-same-window` | Reuse found / no reuse | Active | Preferred reusable window / `[M-c] Use caller intent (other window)` |
+| `display-buffer-in-previous-window` | Usable previous window found | Active | `[KEY] BUFFER (previous window)` / `[M-c] Reuse in frame "NAME"` |
+| `display-buffer-in-previous-window` | No previous, reuse found (`ask`) | Active | `[KEY] BUFFER (reuse)` / `[M-c] Reuse in frame "NAME"` / `[M-c] Reuse window "<buf>"` |
+| `display-buffer-in-previous-window` | No previous or reuse; runnable function follows in the caller's fallback chain / none remains | Active / Inactive | `[M-c] Use caller intent (<next runnable fallback effect>)` / "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
+| `display-buffer-full-frame` | Any | Active (`Display full frame`) | `[M-c] Display full frame` |
+| Relative placement & remaining strategies (`display-buffer-pop-up-window`, `display-buffer-use-some-window`, `display-buffer-use-least-recent-window`, `display-buffer-in-direction`, `display-buffer-below-selected`, `display-buffer-at-bottom`) | Any | Active | `[M-c] Use caller intent (<effect>)` |
+| Tab or frame action (existing target) | Target has displayable window displaying buffer / displayable selected window / other eligible / 0 eligible | Inactive | `[KEY] BUFFER (reuse)`, else `[KEY] BUFFER (selected window)`, else `(None)` if ≥1 eligible, else "Split fair" if ≥1 splittable, else `(None)` |
+
 ### Window-setting toggles
 
 - The window-settings group (`"Window settings"`) is **always shown** in
@@ -748,13 +906,13 @@ dispatch prompt menu header
 Tab or frame action (frame) / disbuf-pivot-other-frame-prefix
   → frame prompt (live visible top-level frames; frame-predicate applies only to tab or frame actions)
     ├ existing frame → tab prompt (if tab-bar-mode active or >1 tab)
-    │                  ├ existing tab → dispatch prompt (default: displayable reusable window else displayable selected else None)
+    │                  ├ existing tab → dispatch prompt (default: reuse else selected else Split fair / None; section 5)
     │                  └ new tab      → its selected window (type 'tab)
     └ new frame      → its selected window (type 'frame)
 
 Tab or frame action (tab) / disbuf-pivot-other-tab-prefix
   → tab prompt (selected frame; display-buffer-in-tab also adds reusable tabs from reusable-frames)
-    ├ existing tab → dispatch prompt (default: displayable reusable window else displayable selected else None)
+    ├ existing tab → dispatch prompt (default: reuse else selected else Split fair / None; section 5)
     └ new tab      → its selected window (type 'tab)
 ```
 
@@ -995,10 +1153,12 @@ Select or create frame (caller: "*Help*" [help-mode]; existing frame "F2"):
   preselecting `(current, reuse)`, else another `(reuse)` tab, else
   `(current)`), then runs the dispatch prompt inside the chosen existing
   tab (default: first displayable window displaying the buffer in the
-  target, else the target's displayable selected window, else
-  `Default: (None)` with `Fact: selected window cannot display`; `Path:`
-  shows the chosen frame/tab; `[M-c]` is inactive) — or uses the
-  selected window of a newly made tab (`type = 'tab'`).  Pressing `C-g`
+  target, else the target's displayable selected window, else "Split
+  fair" when zero eligible and at least one splittable window exist,
+  else `Default [SPC]: (None)` — see section 5 — with `Fact: selected
+  window cannot display` when the target's selected window cannot
+  display; `Path:` shows the chosen frame/tab; `[M-c]` is inactive) — or
+  uses the selected window of a newly made tab (`type = 'tab'`).  Pressing `C-g`
   (abort) in the frame prompt's tab step, or pressing `M-b` (the bypass
   key) or `C-g` in an existing target's dispatch prompt, restores the
   original frame, tab, and window before returning nil or re-signaling
@@ -1045,8 +1205,8 @@ dispatch prompt default.
   reports the exact reason in the echo area while keeping the dispatch
   prompt open (section 2).  Omitting `(side)`, `(dedicated)`,
   `(excluded)`, and `(previous)` keeps the Windows group compact and
-  avoids duplicating those faces, echo-area feedback, `Default:`, and
-  header info.
+  avoids duplicating those faces, echo-area feedback, `Default [SPC]:`,
+  and header info.
 
 ## 7. Package prefix commands
 
@@ -1055,12 +1215,12 @@ its keymap (no advice on `display-buffer`).  A package prefix command
 is explicit **user intent**, taking precedence over the caller's
 ACTION; the caller's ACTION is never the dispatch prompt default.
 
-| Prefix | Frame prompt | Tab prompt | Dispatch prompt | Dispatch prompt default |
+| Prefix | Frame prompt | Tab prompt | Dispatch prompt | Dispatch prompt default (section 5) |
 |---|---|---|---|---|
-| `same-window` | No | No | Only if selected window cannot display | None (no prompt when selected window is displayable) |
-| `other-window` | No | No | Yes (selected window ineligible, still splittable) | First eligible window displaying buffer in window label scope `(reuse)`, else None |
-| `other-tab` | No | Yes (selected frame scope; preselects first non-current `(reuse)` tab, else none) | Existing tab: yes; new tab: no (`'tab`) | First displayable window displaying buffer in tab, else tab's displayable selected window, else None |
-| `other-frame` | Yes (all live visible top-level frames, ignoring `frame-predicate`; preselects first non-current `(reuse)` frame, else none) | Existing frame when `tab-bar-mode` or >1 tab (chosen frame scope; preselects `(current, reuse)`, else other `(reuse)`, else `(current)`); new frame: no | Existing tab: yes; new tab or frame: no (`'tab`/`'frame`) | First displayable window displaying buffer in tab, else tab's displayable selected window, else None |
+| `same-window` | No | No | Only if selected window cannot display | "Split fair" if 0 eligible & ≥1 splittable, else `(None)` (no prompt when selected window is displayable) |
+| `other-window` | No | No | Yes (selected window ineligible, still splittable) | First eligible window displaying buffer in window label scope `(reuse)`, else sole eligible window `(other window)`, else `(None)` if ≥2 eligible, else "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
+| `other-tab` | No | Yes (selected frame scope; preselects first non-current `(reuse)` tab, else none) | Existing tab: yes; new tab: no (`'tab`) | First displayable window displaying buffer in tab `(reuse)`, else tab's displayable selected window `(selected window)`, else "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
+| `other-frame` | Yes (all live visible top-level frames, ignoring `frame-predicate`; preselects first non-current `(reuse)` frame, else none) | Existing frame when `tab-bar-mode` or >1 tab (chosen frame scope; preselects `(current, reuse)`, else other `(reuse)`, else `(current)`); new frame: no | Existing tab: yes; new tab or frame: no (`'tab`/`'frame`) | First displayable window displaying buffer in tab `(reuse)`, else tab's displayable selected window `(selected window)`, else "Split fair" if 0 eligible & ≥1 splittable, else `(None)` |
 
 - **Shared rules for all four package prefix commands**:
   - Dispatch prompt menu headers keep the same five header info parts as
@@ -1083,14 +1243,19 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
   `disbuf-pivot-same-window`, including during `executing-kbd-macro` and
   `noninteractive`, where no prompt is needed, matching Emacs's
   `same-window-prefix`).  When the selected window is undisplayable,
-  opens the dispatch prompt with `Default: (None)` and
-  `Fact: selected window cannot display` (or returns nil in a
-  cannot-prompt context).
+  opens the dispatch prompt with `Fact: selected window cannot display`
+  and section 5's dispatch prompt default ("Split fair" when zero
+  eligible and at least one splittable window exist, else
+  `Default [SPC]: (None)`) — or returns nil in a cannot-prompt context.
 - **`disbuf-pivot-other-window-prefix`**: no automatic split; scoped
   strictly to the current window label scope (ignoring cross-frame
   `reusable-frames`); marks the selected window ineligible while keeping
-  it splittable; `Default:` is the first eligible window displaying the
-  buffer in the window label scope `(reuse)`, else `Default: (None)`.
+  it splittable; `Default [SPC]:` is the first eligible window
+  displaying the buffer in the window label scope `(reuse)`, else the
+  sole eligible window `(other window)` when exactly 1 eligible window
+  exists, else `Default [SPC]: (None)` when 2 or more eligible windows
+  exist, else "Split fair" when zero eligible and at least one
+  splittable window exist, else `Default [SPC]: (None)` (section 5).
 - **`disbuf-pivot-other-tab-prefix` / `disbuf-pivot-other-frame-prefix`**:
   neither reads `disbuf-pivot-tab-prompt-scope`; both show caller buffer
   info in their tab prompts and frame prompts under
@@ -1150,9 +1315,9 @@ ACTION; the caller's ACTION is never the dispatch prompt default.
 |---|---|---|
 | `disbuf-pivot-reuse` | `auto` | `auto`, `ask`, `(auto . CONDITIONS)`, or `(ask . CONDITIONS)` (see shared four-value rule below).  Applies when a matching reusable window is found by explicit `display-buffer-reuse-window` / `display-buffer-reuse-mode-window` callers, the regulated `display-buffer-reuse-window` step in `disbuf-pivot-action-functions`, or the `display-buffer-in-previous-window` fallback; when asking, the dispatch prompt default is the preferred reusable window `(reuse)` (`"Reuse in frame \"NAME\""` on another frame, or `"Reuse window \"<buf>\""` when on the selected frame yet ineligible).  Does not apply to package prefix commands |
 | `disbuf-pivot-same-window` | `auto` | `auto`, `ask`, `(auto . CONDITIONS)`, or `(ask . CONDITIONS)` (see shared four-value rule below).  Applies when the selected window is displayable and `inhibit-same-window` is nil for explicit `display-buffer-same-window` callers (when asking, the dispatch prompt default is the selected window `(same window)`) and the regulated `display-buffer-same-window` step in `disbuf-pivot-action-functions` (when asking, the dispatch prompt default is the selected window `(selected window)`).  For explicit `display-buffer-same-window` with `inhibit-same-window` nil on a live non-dedicated side window, the package returns nil (Respect) without consulting this option (dedicated side windows remain undisplayable and open the dispatch prompt).  `disbuf-pivot-same-window-prefix` remains unprompted when the selected window is displayable, and `disbuf-pivot-same-window-conflict` continues to govern same-window conflicts (`inhibit-same-window` non-nil) |
-| `disbuf-pivot-same-window-conflict` | `ask` | `ask` or `same-window`; applies when caller requests same window with non-nil `inhibit-same-window` |
+| `disbuf-pivot-same-window-conflict` | `ask` | `ask` or `same-window`; applies when caller requests same window with non-nil `inhibit-same-window` (when prompting, `Default [SPC]: (None)` across all subcases; section 5) |
 | `disbuf-pivot-action-functions` | `(display-buffer-reuse-window display-buffer-same-window disbuf-pivot-action-choose-window)` | Action functions tried in order for no-preference calls (no automatic split); only `display-buffer-reuse-window` and `display-buffer-same-window` run through regulated handlers (honoring `disbuf-pivot-reuse` and `disbuf-pivot-same-window`), `disbuf-pivot-action-choose-window` opens the dispatch prompt, any other added action function is called directly as a display primitive via `funcall`, `M-b` exits the entire list and returns `nil`, and an exhausted or `nil` list returns `nil` to `display-buffer` (section 3) |
-| `disbuf-pivot-header-info` | `t` | Controls header info: `t` (all five parts), `nil` (hide header info), or subset list of `caller-buffer`, `caller-intent`, `source-entries`, `placement-path`, `window-facts`; `Default:` is always shown (`Default: (None)` when none applies) |
+| `disbuf-pivot-header-info` | `t` | Controls header info: `t` (all five parts), `nil` (hide header info), or subset list of `caller-buffer`, `caller-intent`, `source-entries`, `placement-path`, `window-facts`; `Default [SPC]:` is always shown (`Default [SPC]: (None)` when none applies) |
 | `disbuf-pivot-tab-frame-buffer-info` | `t` | Controls caller buffer info in tab prompts and frame prompts at the pivot (no effect outside the pivot): `t` (both quoted buffer name and exact `major-mode` symbol in literal square brackets as `"<name>" [<major-mode>]`), `nil` (neither), or Customize `set` subset of `(name mode)` (`(name)` shows `"<name>"`, `(mode)` shows `[<major-mode>]`, `(name mode)` shows `"<name>" [<major-mode>]`) |
 | `disbuf-pivot-exclude-conditions` | `nil` | List of `buffer-match-p` conditions (regexp, `derived-mode`, `major-mode`, `category`, `this-command`, predicate, `not`/`and`/`or`); `dp-action-control-p` passes `action` as the third argument to `buffer-match-p` so `(category . SYMBOL)` matches (`subr.el.gz:8016`); matching buffers return nil |
 | `disbuf-pivot-action-select` | `auto` | `auto` (honor caller/`post-command-select-window`), `t` (select chosen), `nil` (restore previous window at command end); applies to all dispatch prompts across both `disbuf-pivot-action-mode` and `disbuf-pivot-prefix-mode` |
@@ -1173,7 +1338,8 @@ without prompting otherwise).  `CONDITIONS` is a list of
 `buffer-match-p` conditions evaluated with the caller's ACTION as the
 third argument so `(category . SYMBOL)` matches (`subr.el.gz:8016`).
 
-`C-g` always aborts (`quit`); there is no option to change it.
+`SPC` is the fixed default key and `C-g` always aborts (`quit`); there
+is no option to change either.
 
 ### Faces
 
@@ -1183,9 +1349,10 @@ Package faces follow three rules:
   style dispatch prompt keys, frame candidate annotations, tab candidate
   annotations, and window label annotations; the remaining text in the
   dispatch prompt menu (the titles of the three dispatch prompt menu
-  groups, the split-target selection header, `Default:`, subgroup titles
-  in the dispatch action group, `(None)`, and header info) uses built-in
-  Emacs faces (`bold`, `italic`, `shadow`, and the default face).
+  groups, the split-target selection header, `"Default "` and `": "` in
+  `Default [SPC]:`, subgroup titles in the dispatch action group,
+  `(None)`, and header info) uses built-in Emacs faces (`bold`,
+  `italic`, `shadow`, and the default face).
 - **One face per shared role**: a role shared across prompts uses one
   face instead of reusing a `disbuf-pivot-tab-bar-*` face.
   `disbuf-pivot-annotation` is defined in
@@ -1196,8 +1363,8 @@ Package faces follow three rules:
 
 | Face | Default | Group / File | Role |
 |---|---|---|---|
-| `disbuf-pivot-active-key` | `:inherit (bold font-lock-keyword-face)` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active dispatch prompt keys in the dispatch prompt menu and echo-area prompt (eligible window labels, splittable windows during split-target selection, executable dispatch actions, the bypass key, window-setting toggles, and the window-settings group toggle) |
-| `disbuf-pivot-inactive-key` | `:inherit shadow` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive dispatch prompt keys in the dispatch prompt menu and echo-area prompt (ineligible window labels, unsplittable windows during split-target selection, and unexecutable `"Use caller intent"`) |
+| `disbuf-pivot-active-key` | `:inherit (bold font-lock-keyword-face)` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active dispatch prompt keys in the dispatch prompt menu and echo-area prompt (eligible window labels, splittable windows during split-target selection, inner `SPC` and the listed key of an executable dispatch prompt default, executable dispatch actions, the bypass key, window-setting toggles, and the window-settings group toggle) |
+| `disbuf-pivot-inactive-key` | `:inherit shadow` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive dispatch prompt keys in the dispatch prompt menu and echo-area prompt (ineligible window labels, unsplittable windows during split-target selection, `[SPC]` when no executable dispatch prompt default applies, and unexecutable `"Use caller intent"`) |
 | `disbuf-pivot-active-key-overlay` | `:inherit disbuf-pivot-active-key` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Active window label overlays drawn on windows (eligible windows, or splittable windows during split-target selection) |
 | `disbuf-pivot-inactive-key-overlay` | `:inherit disbuf-pivot-inactive-key` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Inactive window label overlays drawn on windows (ineligible windows, or unsplittable windows during split-target selection) |
 | `disbuf-pivot-annotation` | `:inherit font-lock-type-face` | `disbuf-pivot` (`disbuf-pivot-window-utility.el`) | Shared `(current)`, `(reuse)`, and `(current, reuse)` across frame candidate annotations, the state column of a tab candidate annotation, and window label annotations |
@@ -1220,9 +1387,9 @@ function.
 
 | Action function | Effect phrase | Treatment | Relevant alists & Emacs 31.1 notes |
 |---|---|---|---|
-| `display-buffer-same-window` | `"same window"` | Regulate (Respect on live non-dedicated side window when `inhibit-same-window` is nil) | `inhibit-same-window`.  Emacs rejects any `window-dedicated-p` window (including dedicated-to-self) and accepts non-dedicated side windows (`window.el.gz:8489`).  Return nil (Respect, no prompt) without consulting `disbuf-pivot-same-window` when `inhibit-same-window` is nil and the selected window is a live non-dedicated side window (dedicated side windows remain undisplayable and open the dispatch prompt); for a displayable selected window, use `window--display-buffer` directly and mark `[M-c]` inactive (`"selected window is dedicated"`) for lone `display-buffer-same-window` when `disbuf-pivot-same-window` asks on a dedicated-to-self selected window. |
+| `display-buffer-same-window` | `"same window"` | Regulate (Respect on live non-dedicated side window when `inhibit-same-window` is nil) | `inhibit-same-window`.  Emacs rejects any `window-dedicated-p` window (including dedicated-to-self) and accepts non-dedicated side windows (`window.el.gz:8489`).  Return nil (Respect, no prompt) without consulting `disbuf-pivot-same-window` when `inhibit-same-window` is nil and the selected window is a live non-dedicated side window (dedicated side windows remain undisplayable and open the dispatch prompt); for a displayable selected window, use `window--display-buffer` directly and mark `[M-c]` inactive (`"selected window is dedicated"`) when `disbuf-pivot-same-window` asks on a dedicated-to-self selected window with no runnable function in the caller's fallback chain. |
 | `display-buffer-reuse-window` | `"reuse"` | Regulate (reuse-first caller function list) | `inhibit-same-window`, `reusable-frames`, `inhibit-switch-frame`, `reuse-indirect` (including `'buffer` no-swap, `window.el.gz:8612`), fallback via `window--pop-up-frames` / `display-buffer-reuse-frames`. |
-| `display-buffer-reuse-mode-window` | `"reuse"` | Regulate (reuse-first caller function list) | `mode` (defaults to `buffer`'s `major-mode` when omitted, 4-tier same/derived × same/other-frame priority, `window.el.gz:8621`), `inhibit-same-window`, `reusable-frames`, `inhibit-switch-frame`.  Candidate predicate matches Emacs 31.1's `(or (not (window-dedicated-p win)) (eq buffer (window-buffer win)))` (`window.el.gz:8673-8674`) rather than excluding `window-side`: dedicated side windows showing another buffer remain protected, while a same-buffer or non-dedicated side window is governed by `disbuf-pivot-reuse` (`auto` unprompted; `ask` with `Default: [M-c] Reuse window "<buf>"` on the selected frame, or `Default: [M-c] Reuse in frame "NAME"` on another frame). |
+| `display-buffer-reuse-mode-window` | `"reuse"` | Regulate (reuse-first caller function list) | `mode` (defaults to `buffer`'s `major-mode` when omitted, 4-tier same/derived × same/other-frame priority, `window.el.gz:8621`), `inhibit-same-window`, `reusable-frames`, `inhibit-switch-frame`.  Candidate predicate matches Emacs 31.1's `(or (not (window-dedicated-p win)) (eq buffer (window-buffer win)))` (`window.el.gz:8673-8674`) rather than excluding `window-side`: dedicated side windows showing another buffer remain protected, while a same-buffer or non-dedicated side window is governed by `disbuf-pivot-reuse` (`auto` unprompted; `ask` with `Default [SPC]: [M-c] Reuse window "<buf>"` on the selected frame, or `Default [SPC]: [M-c] Reuse in frame "NAME"` on another frame). |
 | `display-buffer-pop-up-window` | `"new window"` | Regulate | `inhibit-switch-frame`; all displayable windows remain eligible in dispatch prompt. |
 | `display-buffer-in-previous-window` | `"previous window X"` / `"a window that previously showed the buffer"` | Regulate | `previous-window` (may be a bound variable symbol, `window.el.gz:9180`), `inhibit-same-window`, `reusable-frames`. |
 | `display-buffer-use-some-window` | `"some window"` | Regulate | `some-window`, `lru-frames`, `lru-time`, `window-min-width`, `window-min-height`, `inhibit-same-window`, `inhibit-switch-frame`. |

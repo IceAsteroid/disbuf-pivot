@@ -160,11 +160,12 @@ entries below are this package's terms, grouped by concept.
   pivot; it does not return to `display-buffer` until the user chooses.
   It has two parts: window labels drawn on the windows in the window
   label scope, and the dispatch prompt menu.  The dispatch prompt
-  default is the window or dispatch action offered as the default
-  choice with its key (or none when no default applies); accepting it
-  means pressing that key.  The chosen window is the window the user
-  chooses through a prompt or split action (a window displayed by
-  unprompted display is not a chosen window).
+  default is the window, dispatch action, or split action offered as the
+  default choice with its key (or none when no default applies);
+  accepting it means pressing the default key or the default choice's
+  own key.  The chosen window is the window the user chooses through a
+  prompt or split action (a window displayed by unprompted display is
+  not a chosen window).
 - **window label**, **window label scope**, **window label annotation**
   — a window label is a key drawn on a window by the dispatch prompt
   (using `disbuf-pivot-active-key-overlay` or
@@ -176,11 +177,13 @@ entries below are this package's terms, grouped by concept.
   window label annotation is the text `(current)`, `(reuse)`, or
   `(current, reuse)` appended to a window label in the Windows group of
   the dispatch prompt menu (not drawn on the window's overlay).
-- **dispatch prompt key**, **dispatch action**, **split action**,
-  **split-target selection**, **dispatch action list** — a dispatch
-  prompt key is any key the dispatch prompt reads: a window label,
-  dispatch action, window-setting toggle, window-settings group toggle,
-  or the bypass key.  A dispatch action is a command key in the dispatch
+- **dispatch prompt key**, **default key**, **dispatch action**,
+  **split action**, **split-target selection**, **dispatch action list**
+  — a dispatch prompt key is any key the dispatch prompt reads: a window
+  label, dispatch action, the default key, window-setting toggle,
+  window-settings group toggle, or the bypass key.  The default key is
+  the fixed dispatch prompt key (`SPC`) that executes the dispatch
+  prompt default.  A dispatch action is a command key in the dispatch
   prompt menu run instead of a window label; a split action splits a
   splittable window and displays the buffer in the new window.
   Split-target selection is the follow-up key read after a split action
@@ -345,8 +348,8 @@ prose.
 - flow (for the frame/tab/window sequence) — use **placement path**.
 - driver — say that the package reads the keys, or name the function.
 - placement entry — say **entry that names a place**, or name the entry.
-- fallback line — say the key for the dispatch prompt default, or name
-  the bypass key.
+- fallback line — say **default key** (or **dispatch prompt default**),
+  or name the **bypass key**.
 - cancel key — use **bypass key** (`"Bypass pivot"`, nil choice); `C-g`
   is **abort**.
 - intended choice — use **dispatch prompt default**,

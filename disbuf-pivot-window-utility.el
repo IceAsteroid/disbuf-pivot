@@ -404,23 +404,23 @@ starts from `frame-first-window'."
 
 (defun dp-window-utility--valid-split-key-p (key)
   "Return non-nil if KEY is a valid single-key event for a split action.
-Excludes `C-g', `C-M-g', `DEL', and `ESC' so abort, prefix-cancel, and
-Meta prefix bindings cannot be broken."
+Excludes `C-g', `C-M-g', `DEL', `ESC', and `SPC' so abort,
+prefix-cancel, Meta prefix, and the default key cannot be broken."
   (and (integerp key)
        (>= key 0)
        (eventp key)
-       (not (memq key '(?\C-g ?\M-\C-g ?\177 ?\e)))))
+       (not (memq key '(?\C-g ?\M-\C-g ?\177 ?\e ?\s)))))
 
 (defun dp-window-utility--usable-window-keys (window-keys split-actions)
   "Filter WINDOW-KEYS to unique valid characters not used in SPLIT-ACTIONS.
-Control-g, `DEL', and `ESC' are always excluded so abort, prefix-cancel,
-and Meta prefix bindings cannot be broken."
+Control-g, `DEL', `ESC', and `SPC' are always excluded so abort,
+prefix-cancel, Meta prefix, and the default key cannot be broken."
   (let ((split-keys (delq nil (mapcar #'car-safe split-actions)))
         (seen nil)
         (result nil))
     (dolist (key window-keys)
       (when (and (characterp key)
-                 (not (memq key '(?\C-g ?\177 ?\e)))
+                 (not (memq key '(?\C-g ?\177 ?\e ?\s)))
                  (not (memq key split-keys))
                  (not (memq key seen)))
         (push key seen)
@@ -779,13 +779,44 @@ literal square brackets.  Returns `nil' when BUFFER is `nil'."
      ((and (stringp buffer) (not (string-empty-p buffer)))
       (format "%S" (substring-no-properties buffer))))))
 
+(defun dp-window-utility--format-default-line (default-info)
+  "Format the `Default [SPC]: ...' line for DEFAULT-INFO.
+DEFAULT-INFO may be `nil', a resolved plist `(:desc STR :binding OBJ)'
+from `disbuf-pivot-window-utility--resolve-default', or a preformatted
+description string.  When an executable dispatch prompt default applies,
+render `Default [SPC]: <desc>' with `Default ' and `: ' in `bold' and
+inner `SPC' in `disbuf-pivot-active-key' (leaving brackets
+unpropertized).  Otherwise style `[SPC]' with `disbuf-pivot-inactive-key'
+and render `(None)' in `shadow' when no description is present."
+  (let* ((is-plist (and (consp default-info) (keywordp (car default-info))))
+         (desc (if is-plist (plist-get default-info :desc) default-info))
+         (has-desc (and (stringp desc) (not (string-empty-p desc))))
+         (active (and has-desc
+                      (if is-plist
+                          (and (plist-get default-info :binding) t)
+                        t))))
+    (if active
+        (concat (propertize "Default " 'face 'bold)
+                "["
+                (propertize "SPC" 'face 'dp-active-key)
+                "]"
+                (propertize ": " 'face 'bold)
+                (dp-window-utility--sanitize-line desc))
+      (concat (propertize "Default " 'face 'bold)
+              (propertize "[SPC]" 'face 'dp-inactive-key)
+              (propertize ": " 'face 'bold)
+              (if has-desc
+                  (dp-window-utility--sanitize-line desc)
+                (propertize "(None)" 'face 'shadow))))))
+
 (defun dp-window-utility--format-header (width header-info default-desc)
   "Format the dispatch prompt menu header lines wrapped to WIDTH.
 HEADER-INFO is a plist with optional `:caller-buffer', `:caller-intent',
 `:source-entries', `:placement-path', and `:window-facts'.  DEFAULT-DESC
-is the dispatch prompt default string; `Default:' is always shown
-regardless of `disbuf-pivot-header-info' (as `Default: (None)' when
-DEFAULT-DESC is nil or empty)."
+is a resolved dispatch prompt default plist, preformatted default
+string, or `nil'; `Default [SPC]:' is always shown regardless of
+`disbuf-pivot-header-info' (as `Default [SPC]: (None)' when no default
+applies)."
   (let ((raw-lines nil))
     (when (dp-window-utility--header-part-enabled-p 'caller-buffer)
       (when-let* ((cbuf (plist-get header-info :caller-buffer)))
@@ -816,11 +847,7 @@ DEFAULT-DESC is nil or empty)."
                     fact
                   (concat "Fact: " fact))
                 raw-lines))))
-    (push (concat (propertize "Default: " 'face 'bold)
-                  (if (and (stringp default-desc)
-                           (not (string-empty-p default-desc)))
-                      default-desc
-                    (propertize "(None)" 'face 'shadow)))
+    (push (dp-window-utility--format-default-line default-desc)
           raw-lines)
     (let ((wrapped nil))
       (dolist (line (nreverse raw-lines))
@@ -1074,7 +1101,8 @@ WINDOW-ENTRIES, SPLIT-ENTRIES, CALLER-ENTRY, LEAVE-ENTRY, BYPASS-ENTRY,
 TOGGLES, and TOGGLE-ALL-KEY describe the available keys; PREFIX holds an
 active multi-key prefix, SPLIT-DESC names active split-target selection,
 SMALL-FRAME prefixes the small-frame fallback notice, and DEFAULT-DESC
-displays the dispatch prompt default when present."
+is a resolved dispatch prompt default plist, preformatted string, or
+`nil' rendered as `Default [SPC]: ...' or `Default [SPC]: (None)'."
   (cond
    (split-desc
     (let* ((split-labels
@@ -1101,11 +1129,7 @@ displays the dispatch prompt default when present."
     (format "Window key: %s- (DEL back, C-g abort)" prefix))
    (t
     (let ((parts nil))
-      (push (format "Default: %s"
-                    (if (and (stringp default-desc)
-                             (not (string-empty-p default-desc)))
-                        (substring-no-properties default-desc)
-                      "(None)"))
+      (push (dp-window-utility--format-default-line default-desc)
             parts)
       (when window-entries
         (let ((first-l (plist-get (car window-entries) :label))
@@ -1460,7 +1484,9 @@ Returns a cons `(FORWARD-KEYS . BACKWARD-KEYS)' for
              (null (lookup-key keymap (cl-subseq seq 0 existing)))))))
 
 (defun dp-window-utility--bind-scroll-keys (keymap scroll-bindings used-events)
-  "Bind SCROLL-BINDINGS into KEYMAP without overriding USED-EVENTS."
+  "Bind SCROLL-BINDINGS into KEYMAP without overriding USED-EVENTS.
+Skips sequences starting with `SPC' or abort keys so reserved keys cannot
+be captured."
   (dolist (pair (list (cons (car scroll-bindings) '(scroll . up))
                       (cons (cdr scroll-bindings) '(scroll . down))))
     (dolist (raw-seq (car pair))
@@ -1469,7 +1495,7 @@ Returns a cons `(FORWARD-KEYS . BACKWARD-KEYS)' for
         (when (and seq (> (length seq) 0)
                    (not (memq (aref seq 0)
                               '(menu-bar tool-bar tab-bar header-line
-                                mode-line remap ?\C-g ?\M-\C-g)))
+                                mode-line remap ?\C-g ?\M-\C-g ?\s)))
                    (not (memq (aref seq (1- (length seq)))
                               '(?\C-g ?\M-\C-g)))
                    (not (memq (aref seq 0) used-events))
@@ -1489,10 +1515,12 @@ Returns a cons `(FORWARD-KEYS . BACKWARD-KEYS)' for
     (window-entries split-entries caller-entry leave-entry bypass-entry
                     toggles toggle-all-key scroll-bindings used-events)
   "Build the `overriding-local-map' for the main dispatch prompt state.
-Binds WINDOW-ENTRIES, SPLIT-ENTRIES, CALLER-ENTRY, LEAVE-ENTRY,
-BYPASS-ENTRY, TOGGLES, TOGGLE-ALL-KEY, and SCROLL-BINDINGS (skipping
-events in USED-EVENTS)."
+Binds `SPC' (the default key), WINDOW-ENTRIES, SPLIT-ENTRIES,
+CALLER-ENTRY, LEAVE-ENTRY, BYPASS-ENTRY, TOGGLES, TOGGLE-ALL-KEY, and
+SCROLL-BINDINGS (skipping events in USED-EVENTS)."
   (let ((map (make-sparse-keymap)))
+    ;; Default key (not bound in label keymaps).
+    (define-key map (vector ?\s) 'accept-default)
     ;; Window labels: exact for length-1, prefix-char for length > 1.
     (dolist (entry window-entries)
       (let ((label (plist-get entry :label)))
@@ -1557,45 +1585,103 @@ and text conversion so dispatch prompt keys are read literally."
         (echo-keystrokes 0))
     (read-key-sequence-vector prompt nil t nil nil t)))
 
+(defun dp-window-utility--resolve-default
+    (default-spec window-entries caller-entry
+                  &optional split-entries no-split-default)
+  "Resolve DEFAULT-SPEC into `(:desc STR :binding OBJ)' or `nil'.
+WINDOW-ENTRIES, CALLER-ENTRY, and optional SPLIT-ENTRIES resolve
+`:window', `:action', and `disbuf-pivot-window-utility-split-fair'
+dispatch prompt defaults.  Ineligible `:window' specs are rejected and
+return `nil'.  A non-empty string DEFAULT-SPEC returns `(:desc STR
+:binding nil)' so it is not advertised as an active `[SPC]' dispatch
+prompt default.  When DEFAULT-SPEC is `nil', NO-SPLIT-DEFAULT is `nil',
+CALLER-ENTRY is inactive, zero eligible windows and at least one
+splittable window exist in WINDOW-ENTRIES, and
+`disbuf-pivot-window-utility-split-fair' is present in SPLIT-ENTRIES,
+return that split action as the executable dispatch prompt default."
+  (let ((caller-active
+         (and caller-entry
+              (if (plist-member caller-entry :active)
+                  (plist-get caller-entry :active)
+                (plist-get caller-entry :action)))))
+    (pcase default-spec
+      ((pred stringp)
+       (unless (string-empty-p default-spec)
+         (list :desc default-spec :binding nil)))
+      (`(:window ,win . ,rest)
+       (when-let* ((entry (cl-find win window-entries
+                                   :key (lambda (e) (plist-get e :window)))))
+         (when (plist-get entry :eligible)
+           (let ((role (plist-get rest :role)))
+             (list :desc
+                   (format "[%s] %s%s"
+                           (propertize (plist-get entry :label)
+                                       'face 'dp-active-key)
+                           (dp-window-utility--sanitize-line
+                            (plist-get entry :buffer-name))
+                           (if (and (stringp role) (not (string-empty-p role)))
+                               (format " (%s)" role)
+                             ""))
+                   :binding (cons 'window entry))))))
+      (`(:action ,act . ,rest)
+       (when (and caller-active
+                  (or (eq act 'caller-intent)
+                      (eq act (plist-get caller-entry :action))))
+         (let ((label (plist-get caller-entry :label))
+               (effect (plist-get rest :effect)))
+           (list :desc
+                 (format "[%s] %s%s"
+                         (propertize (plist-get caller-entry :key-label)
+                                     'face 'dp-active-key)
+                         label
+                         (if (and (stringp effect)
+                                  (not (string-empty-p effect))
+                                  (string= label "Use caller intent"))
+                             (format " (%s)" effect)
+                           ""))
+                 :binding (cons 'caller caller-entry)))))
+      ('nil
+       (when (and (not no-split-default)
+                  (not caller-active)
+                  split-entries
+                  (not (cl-some (lambda (e) (plist-get e :eligible))
+                                window-entries)))
+         (when-let* ((splittable
+                      (cl-remove-if-not
+                       (lambda (e) (plist-get e :splittable))
+                       window-entries))
+                     (fair-split
+                      (cl-find 'dp-window-utility-split-fair
+                               split-entries
+                               :key (lambda (sp) (plist-get sp :fn)))))
+           (let ((detail
+                  (if (= (length splittable) 1)
+                      (format "window [%s]"
+                              (plist-get (car splittable) :label))
+                    "choose window")))
+             (list :desc
+                   (format "[%s] %s (%s)"
+                           (propertize (plist-get fair-split :key-label)
+                                       'face 'dp-active-key)
+                           (dp-window-utility--sanitize-line
+                            (plist-get fair-split :description))
+                           detail)
+                   :binding (cons 'split fair-split))))))
+      (_ nil))))
+
 (defun dp-window-utility--resolve-default-desc
-    (default-spec window-entries caller-entry)
+    (default-spec window-entries caller-entry
+                  &optional split-entries no-split-default)
   "Format the dispatch prompt default string from DEFAULT-SPEC.
-WINDOW-ENTRIES and CALLER-ENTRY resolve `:window' and `:action' specs."
-  (pcase default-spec
-    ((pred stringp) default-spec)
-    (`(:window ,win . ,rest)
-     (when-let* ((entry (cl-find win window-entries
-                                 :key (lambda (e) (plist-get e :window)))))
-       (let ((face (if (plist-get entry :eligible)
-                       'dp-active-key
-                     'dp-inactive-key))
-             (role (plist-get rest :role)))
-         (format "[%s] %s%s"
-                 (propertize (plist-get entry :label) 'face face)
-                 (dp-window-utility--sanitize-line
-                  (plist-get entry :buffer-name))
-                 (if (and (stringp role) (not (string-empty-p role)))
-                     (format " (%s)" role)
-                   "")))))
-    (`(:action ,act . ,rest)
-     (when (and caller-entry
-                (if (plist-member caller-entry :active)
-                    (plist-get caller-entry :active)
-                  (plist-get caller-entry :action))
-                (or (eq act 'caller-intent)
-                    (eq act (plist-get caller-entry :action))))
-       (let ((label (plist-get caller-entry :label))
-             (effect (plist-get rest :effect)))
-         (format "[%s] %s%s"
-                 (propertize (plist-get caller-entry :key-label)
-                             'face 'dp-active-key)
-                 label
-                 (if (and (stringp effect)
-                          (not (string-empty-p effect))
-                          (string= label "Use caller intent"))
-                     (format " (%s)" effect)
-                   "")))))
-    (_ nil)))
+WINDOW-ENTRIES, CALLER-ENTRY, and optional SPLIT-ENTRIES resolve
+`:window', `:action', and `disbuf-pivot-window-utility-split-fair'
+dispatch prompt defaults.  When NO-SPLIT-DEFAULT is non-nil, do not
+offer `disbuf-pivot-window-utility-split-fair' as the dispatch prompt
+default."
+  (plist-get (dp-window-utility--resolve-default
+              default-spec window-entries caller-entry
+              split-entries no-split-default)
+             :desc))
 
 (defun dp-window-utility--handle-mouse-scroll (menu-win key-vec dir)
   "Scroll MENU-WIN in DIR for mouse wheel event KEY-VEC if applicable."
@@ -1736,8 +1822,17 @@ Supported keyword ARGS:
 - `:excluded-window' -- window excluded by `disbuf-pivot-other-window-prefix'.
 - `:header-info' -- plist with `:caller-buffer', `:caller-intent',
   `:source-entries', `:placement-path', and `:window-facts'.
-- `:default' -- dispatch prompt default string, `(:window WIN [:role STR])',
-  or `(:action SYM [:effect STR])'.
+- `:default' -- dispatch prompt default `(:window WIN [:role STR])',
+  `(:action SYM [:effect STR])', or string.  Ineligible `:window' specs
+  are rejected, and a string is not executable via `SPC'.
+  When `nil' (unless `:no-split-default' is non-nil), `M-c' is inactive,
+  zero eligible windows and at least one splittable window exist in the
+  window label scope, and `disbuf-pivot-window-utility-split-fair' is
+  present in `disbuf-pivot-split-actions', that split action becomes the
+  executable dispatch prompt default.
+- `:no-split-default' -- when non-nil, do not offer
+  `disbuf-pivot-window-utility-split-fair' as the dispatch prompt
+  default when `:default' is `nil' (used for same-window conflicts).
 - `:caller-action' -- optional plist `(:label STR :action SYM
   [:inactive-reason STR])'; when `:action' is nil or omitted, `M-c' is
   shown with `disbuf-pivot-inactive-key' and reports the rationale in
@@ -1747,7 +1842,14 @@ Supported keyword ARGS:
   to annotate with `(reuse)' (such as windows matched by
   `display-buffer-reuse-mode-window').
 - `:frame' -- target frame (defaults to `selected-frame').
-- `:initial-feedback' -- optional echo-area feedback shown on entry."
+- `:initial-feedback' -- optional echo-area feedback shown on entry.
+
+Pressing `SPC' in the dispatch prompt (outside multi-key input and
+split-target selection) executes the window label, dispatch action, or
+split action shown as the dispatch prompt default, honoring
+window-setting toggles; when no executable dispatch prompt default
+applies, it echoes why `SPC' is inactive and keeps the dispatch prompt
+open."
   (unless (dp-window-utility-cannot-prompt-p)
     (let* ((excluded-window (plist-get args :excluded-window))
            (reuse-windows (plist-get args :reuse-windows))
@@ -1763,6 +1865,7 @@ Supported keyword ARGS:
                             info)
                   info))))
            (default-spec (plist-get args :default))
+           (no-split-default (plist-get args :no-split-default))
            (caller-spec (plist-get args :caller-action))
            (sources (plist-get args :sources))
            (frame (or (plist-get args :frame) (selected-frame)))
@@ -1810,9 +1913,11 @@ Supported keyword ARGS:
                      :reuse (dp-window-utility--window-reuse-p
                              win buf reuse-indirect reuse-windows)))
              scope-wins labels))
-           ;; Track used events: configured window first-chars and split keys win.
+           ;; Track used events: reserved SPC, configured split keys, and
+           ;; window first-chars win.
            (used-events
-            (append (mapcar (lambda (sp) (plist-get sp :key)) split-entries)
+            (append (list ?\s)
+                    (mapcar (lambda (sp) (plist-get sp :key)) split-entries)
                     (delete-dups
                      (mapcar (lambda (e) (aref (plist-get e :label) 0))
                              window-entries))))
@@ -1869,8 +1974,10 @@ Supported keyword ARGS:
                                   (cdr digit-alloc)
                                 (cdr letter-alloc)))
            (default-desc
-            (dp-window-utility--resolve-default-desc
-             default-spec window-entries caller-entry))
+            (dp-window-utility--resolve-default
+             default-spec window-entries caller-entry split-entries
+             no-split-default))
+           (default-binding (plist-get default-desc :binding))
            (menu-buf (get-buffer-create dp-window-utility--menu-buffer-name))
            (dp-window-utility--in-prompt t)
            overlays menu-win result)
@@ -1934,7 +2041,13 @@ Supported keyword ARGS:
                  ((dp-window-utility--abort-key-p key-vec binding)
                   (signal 'quit nil))
                  (t
+                  (when (eq binding 'accept-default)
+                    (setq binding (or default-binding 'inactive-default)))
                   (pcase binding
+                    ('inactive-default
+                     (setq echo-feedback
+                           "disbuf-pivot: [SPC] is inactive (no dispatch prompt default)")
+                     (message "%s" echo-feedback))
                     ('back
                      (setq prefix ""))
                     (`(scroll . ,dir)

@@ -184,7 +184,7 @@
         (expect text :to-match "base action: dedicated")
         (expect text :to-match "Path: frame \"F2\" > tab \"work\"")
         (expect text :to-match "Fact: selected window cannot display")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
+        (expect text :to-match "Default \\[SPC\\]: \\[M-c\\] Use caller intent (direction right)"))
       ;; nil hides header info, keeps dispatch prompt default
       (let* ((dp-header-info nil)
              (text (mapconcat #'identity
@@ -195,7 +195,7 @@
         (expect text :not :to-match "base action")
         (expect text :not :to-match "Path:")
         (expect text :not :to-match "Fact:")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
+        (expect text :to-match "Default \\[SPC\\]: \\[M-c\\] Use caller intent (direction right)"))
       ;; subset '(caller-buffer) shows only Caller buffer: + default
       (let* ((dp-header-info '(caller-buffer))
              (lines (dp-window-utility--format-header 80 info default-str))
@@ -205,7 +205,7 @@
         (expect text :not :to-match "base action")
         (expect text :not :to-match "Path:")
         (expect text :not :to-match "Fact:")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
+        (expect text :to-match "Default \\[SPC\\]: \\[M-c\\] Use caller intent (direction right)"))
       ;; subset list without caller-buffer hides Caller buffer: and Caller intent:
       (let* ((dp-header-info '(placement-path window-facts))
              (text (mapconcat #'identity
@@ -216,13 +216,19 @@
         (expect text :not :to-match "base action")
         (expect text :to-match "Path: frame \"F2\" > tab \"work\"")
         (expect text :to-match "Fact: selected window cannot display")
-        (expect text :to-match "Default: \\[M-c\\] Use caller intent (direction right)"))
-      ;; nil default still renders Default: (None) in shadow even when dp-header-info is nil
+        (expect text :to-match "Default \\[SPC\\]: \\[M-c\\] Use caller intent (direction right)"))
+      ;; nil default renders Default [SPC]: (None) with [SPC] in dp-inactive-key
+      ;; and (None) in shadow even when dp-header-info is nil
       (let* ((dp-header-info nil)
              (lines (dp-window-utility--format-header 80 info nil))
              (line (car lines))
+             (spc-pos (string-match "\\[SPC\\]" line))
              (pos (string-match "(None)" line)))
-        (expect line :to-equal "Default: (None)")
+        (expect line :to-equal "Default [SPC]: (None)")
+        (expect (get-text-property 0 'face line) :to-be 'bold)
+        (expect spc-pos :to-be-truthy)
+        (expect (get-text-property spc-pos 'face line) :to-be 'dp-inactive-key)
+        (expect (get-text-property (1+ spc-pos) 'face line) :to-be 'dp-inactive-key)
         (expect pos :to-be-truthy)
         (expect (get-text-property pos 'face line) :to-be 'shadow))
       ;; Direct dp-window-utility-dispatch-prompt auto-populates Caller buffer:
@@ -794,8 +800,14 @@
                   (expect (plist-get res :action) :to-be 'bypass)))
               (expect menu-seen :to-be nil)
               (expect prompt-seen :to-match "Frame too small for menu")
-              ;; Dispatch prompt default is ALWAYS shown even in small-frame echo-area fallback!
-              (expect prompt-seen :to-match "Default: Default cue")
+              ;; Dispatch prompt default is ALWAYS shown even in small-frame echo-area fallback,
+              ;; and a string :default never advertises an active [SPC]!
+              (expect prompt-seen :to-match "Default \\[SPC\\]: Default cue")
+              (let ((spc-pos (string-match "\\[SPC\\]" prompt-seen)))
+                (expect (get-text-property spc-pos 'face prompt-seen)
+                        :to-be 'dp-inactive-key)
+                (expect (get-text-property (1+ spc-pos) 'face prompt-seen)
+                        :to-be 'dp-inactive-key))
               (expect (window-live-p w-comp) :to-be-truthy)
               (expect (window-buffer w-comp) :to-be comp)
               (expect (window-parameter w-comp 'window-slot) :to-be 0)
@@ -951,7 +963,7 @@
               (expect mc-face :to-be 'dp-inactive-key)
               (expect win-settings-text :to-match "Window settings")
               (expect win-settings-text :to-match "(None)")
-              (expect default-text :to-match "Default: (None)")
+              (expect default-text :to-match "Default \\[SPC\\]: (None)")
               (expect prompt-after-mc
                       :to-match "inactive (tab or frame target already chosen)")
               (expect (cl-some
@@ -1850,6 +1862,570 @@
                                msgs)
                       :to-be-truthy)))
         (kill-buffer b-cur)
+        (kill-buffer b-tgt)))))
+
+(describe "disbuf-pivot dispatch prompt default SPC key and Split fair fallback"
+  (it "reserves SPC across split keys, window keys, and scroll bindings, and binds SPC only in main keymap"
+    (expect (dp-window-utility--valid-split-key-p ?\s) :to-be nil)
+    (expect (dp-window-utility--usable-window-keys '(?\s ?\C-g ?\177 ?\e ?a ?s) nil)
+            :to-equal '(?a ?s))
+    ;; Too few usable keys after dropping SPC falls back to digits 1-9
+    (let ((labels (cl-letf (((symbol-function 'message) #'ignore))
+                    (dp-window-utility--generate-window-labels 2 '(?\s ?a) 'none))))
+      (expect labels :to-equal '("1" "2")))
+    ;; Scroll bindings on SPC or SPC-prefixed sequences cannot capture SPC
+    ;; in either main or label keymaps (multi-key prefix / split-target).
+    (let* ((win (selected-window))
+           (win-entries (list (list :window win :label "1" :buffer-name "a"
+                                    :eligible t :splittable t)))
+           (scroll (cons (list [?\s] [?\s ?x] (kbd "C-M-v"))
+                         (list (kbd "C-M-S-v"))))
+           (prefix-scroll (cons (list [?\s ?x] (kbd "C-M-v"))
+                                (list (kbd "C-M-S-v"))))
+           (main-map (dp-window-utility--build-main-keymap
+                      win-entries nil nil nil '(:key ?\M-b :key-label "M-b" :label "Bypass pivot")
+                      nil nil scroll '(?\s ?1 ?\M-b)))
+           (label-map (dp-window-utility--build-label-keymap
+                       win-entries scroll t))
+           (label-prefix-map (dp-window-utility--build-label-keymap
+                              win-entries prefix-scroll t)))
+      (expect (lookup-key main-map [?\s]) :to-be 'accept-default)
+      (expect (lookup-key main-map (kbd "C-M-v")) :to-equal '(scroll . up))
+      ;; Label keymap (multi-key prefix / split-target) does NOT bind SPC
+      ;; even when scroll bindings contain [?\s] or [?\s ?x].
+      (expect (lookup-key label-map [?\s]) :to-be nil)
+      (expect (lookup-key label-map [?\s ?x]) :to-be 1)
+      (expect (lookup-key label-map (kbd "C-M-v")) :to-equal '(scroll . up))
+      (expect (lookup-key label-prefix-map [?\s]) :to-be nil)
+      (expect (lookup-key label-prefix-map [?\s ?x]) :to-be 1))
+    ;; Split action configured on SPC is ignored even if its fn is split-fair
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-ded (get-buffer-create "*spc-res-ded*"))
+           (b-tgt (get-buffer-create "*spc-res-tgt*"))
+           (dp-split-actions
+            (list (list ?\s #'dp-window-utility-split-fair "Bad space split")))
+           (keys (list [?\s] (kbd "M-b")))
+           (msgs nil))
+      (set-window-buffer w1 b-ded)
+      (set-window-dedicated-p w1 t)
+      (unwind-protect
+          (cl-letf (((symbol-function 'message)
+                     (lambda (fmt &rest args)
+                       (push (apply #'format fmt args) msgs)))
+                    ((symbol-function 'dp-window-utility--read-key-vector)
+                     (lambda (&rest _) (pop keys))))
+            (let ((res (dp-window-utility-dispatch-prompt b-tgt nil)))
+              (expect (plist-get res :action) :to-be 'bypass)
+              (expect (cl-some
+                       (lambda (m)
+                         (string= m "disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"))
+                       msgs)
+                      :to-be-truthy)))
+        (set-window-dedicated-p w1 nil)
+        (kill-buffer b-ded)
+        (kill-buffer b-tgt))))
+
+  (it "styles active and inactive Default [SPC]: headers accurately, rejects ineligible :window defaults, and keeps string :default inactive"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'right))
+           (b-cur (get-buffer-create "*spc-face-cur*"))
+           (b-ded (get-buffer-create "*spc-face-ded*"))
+           (b-tgt (get-buffer-create "*spc-face-tgt*")))
+      (set-window-buffer w1 b-cur)
+      (set-window-buffer w2 b-ded)
+      (set-window-dedicated-p w2 t)
+      (unwind-protect
+          (progn
+            ;; 1. Active window default: "Default " and ": " bold, inner SPC and target key
+            ;;    in dp-active-key, outer brackets unpropertized.
+            (let ((seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (let ((res (dp-window-utility-dispatch-prompt
+                            b-tgt nil :default (list :window w1 :role "same window"))))
+                  (expect (plist-get res :action) :to-be 'window)
+                  (expect (plist-get res :window) :to-be w1)))
+              (let* ((pos (string-match "Default \\[SPC\\]: \\[1\\] \\*spc-face-cur\\* (same window)"
+                                        seen-menu)))
+                (expect pos :to-be-truthy)
+                ;; "Default " (0..7) bold
+                (expect (get-text-property pos 'face seen-menu) :to-be 'bold)
+                (expect (get-text-property (+ pos 7) 'face seen-menu) :to-be 'bold)
+                ;; "[" (8) unpropertized, "SPC" (9..11) dp-active-key, "]" (12) unpropertized
+                (expect (get-text-property (+ pos 8) 'face seen-menu) :to-be nil)
+                (expect (get-text-property (+ pos 9) 'face seen-menu) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 11) 'face seen-menu) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 12) 'face seen-menu) :to-be nil)
+                ;; ": " (13..14) bold
+                (expect (get-text-property (+ pos 13) 'face seen-menu) :to-be 'bold)
+                (expect (get-text-property (+ pos 14) 'face seen-menu) :to-be 'bold)
+                ;; "[" (15) unpropertized, "1" (16) dp-active-key, "]" (17) unpropertized
+                (expect (get-text-property (+ pos 15) 'face seen-menu) :to-be nil)
+                (expect (get-text-property (+ pos 16) 'face seen-menu) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 17) 'face seen-menu) :to-be nil)))
+
+            ;; 2. Ineligible :window :default (dedicated to other) is rejected: renders
+            ;;    Default [SPC]: (None) with [SPC] in dp-inactive-key and (None) in shadow,
+            ;;    and pressing SPC echoes rationale and keeps prompt open.
+            (let ((seen-menu nil)
+                  (msgs nil)
+                  (keys (list [?\s] [?1])))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (unless seen-menu
+                             (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                               (setq seen-menu (with-current-buffer mb (buffer-string)))))
+                           (pop keys))))
+                (let ((res (dp-window-utility-dispatch-prompt
+                            b-tgt nil :default (list :window w2 :role "reuse"))))
+                  (expect (plist-get res :action) :to-be 'window)
+                  (expect (plist-get res :window) :to-be w1)))
+              (let ((pos (string-match "Default \\[SPC\\]: (None)" seen-menu)))
+                (expect pos :to-be-truthy)
+                (expect (get-text-property (+ pos 8) 'face seen-menu) :to-be 'dp-inactive-key)
+                (expect (get-text-property (+ pos 9) 'face seen-menu) :to-be 'dp-inactive-key)
+                (expect (get-text-property (+ pos 12) 'face seen-menu) :to-be 'dp-inactive-key)
+                (expect (get-text-property (+ pos 15) 'face seen-menu) :to-be 'shadow))
+              (expect (cl-some
+                       (lambda (m)
+                         (string= m "disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"))
+                       msgs)
+                      :to-be-truthy))
+
+            ;; 3. String :default does not advertise an active [SPC] and SPC is inactive
+            (let ((seen-menu nil)
+                  (msgs nil)
+                  (keys (list [?\s] (kbd "M-b"))))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (unless seen-menu
+                             (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                               (setq seen-menu (with-current-buffer mb (buffer-string)))))
+                           (pop keys))))
+                (let ((res (dp-window-utility-dispatch-prompt
+                            b-tgt nil :default "Custom info")))
+                  (expect (plist-get res :action) :to-be 'bypass)))
+              (let ((pos (string-match "Default \\[SPC\\]: Custom info" seen-menu)))
+                (expect pos :to-be-truthy)
+                (expect (get-text-property (+ pos 8) 'face seen-menu) :to-be 'dp-inactive-key)
+                (expect (get-text-property (+ pos 9) 'face seen-menu) :to-be 'dp-inactive-key))
+              (expect (cl-some
+                       (lambda (m)
+                         (string= m "disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"))
+                       msgs)
+                      :to-be-truthy)))
+        (set-window-dedicated-p w2 nil)
+        (when (window-live-p w2) (delete-window w2))
+        (kill-buffer b-cur)
+        (kill-buffer b-ded)
+        (kill-buffer b-tgt))))
+
+  (it "executes window, action, and Split fair defaults via SPC honoring toggles and type-ahead"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-ded1 (get-buffer-create "*spc-exec-d1*"))
+           (b-ded2 (get-buffer-create "*spc-exec-d2*"))
+           (b-tgt (get-buffer-create "*spc-exec-tgt*")))
+      (set-window-buffer w1 b-ded1)
+      (unwind-protect
+          (progn
+            ;; 1. Action default via SPC honors M-1 window-setting toggle
+            (let ((unread-command-events (list ?\M-1 ?\s)))
+              (let ((res (dp-window-utility-dispatch-prompt
+                          b-tgt '((dedicated . t))
+                          :caller-action '(:label "Use caller intent" :action caller-intent)
+                          :default '(:action caller-intent :effect "new window"))))
+                (expect (plist-get res :action) :to-be 'caller-intent)
+                (expect (assq 'dedicated (plist-get res :alist))
+                        :to-equal '(dedicated . nil))))
+
+            ;; 2. 0 eligible + 1 splittable + inactive M-c -> Split fair (window [1]);
+            ;;    SPC honors M-1 toggle and splits immediately!
+            (set-window-dedicated-p w1 t)
+            (let ((seen-menu nil)
+                  (unread-command-events (list ?\M-1 ?\s))
+                  (orig-read (symbol-function 'dp-window-utility--read-key-vector))
+                  w-new)
+              (unwind-protect
+                  (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                             (lambda (km &optional p)
+                               (unless seen-menu
+                                 (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                   (setq seen-menu (with-current-buffer mb (buffer-string)))))
+                               (funcall orig-read km p))))
+                    (let ((res (dp-window-utility-dispatch-prompt
+                                b-tgt '((dedicated . t)))))
+                      (expect (plist-get res :action) :to-be 'split)
+                      (setq w-new (plist-get res :window))
+                      (expect (window-live-p w-new) :to-be-truthy)
+                      (expect (assq 'dedicated (plist-get res :alist))
+                              :to-equal '(dedicated . nil))))
+                (when (window-live-p w-new) (delete-window w-new)))
+              (let ((pos (string-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])"
+                                       seen-menu)))
+                (expect pos :to-be-truthy)
+                (expect (get-text-property (+ pos 9) 'face seen-menu) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 16) 'face seen-menu) :to-be 'dp-active-key)))
+
+            ;; 3. Custom key & description for split-fair are honored, and when a side
+            ;;    window is [1] and dedicated normal window is [2], default names (window [2])
+            (let* ((b-side (get-buffer-create "*spc-exec-side*"))
+                   (side (display-buffer-in-side-window b-side '((side . left) (slot . 0))))
+                   (dp-split-actions
+                    (list (list ?s #'dp-window-utility-split-fair "Fair split")))
+                   (seen-menu nil))
+              (unwind-protect
+                  (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                             (lambda (&rest _)
+                               (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                 (setq seen-menu (with-current-buffer mb (buffer-string))))
+                               (kbd "M-b"))))
+                    (dp-window-utility-dispatch-prompt b-tgt nil)
+                    (let* ((scope (dp-window-utility--scope-windows))
+                           (w1-idx (1+ (cl-position w1 scope))))
+                      (expect seen-menu
+                              :to-match (format "Default \\[SPC\\]: \\[s\\] Fair split (window \\[%d\\])"
+                                                w1-idx))))
+                (when (window-live-p side) (delete-window side))
+                (kill-buffer b-side)))
+
+            ;; 3b. Small-frame echo-area prompt uses Default [SPC]: ... / Default [SPC]: (None)
+            ;;     with matching faces and supports SPC execution & inactive feedback
+            (let ((dp-menu-min-height 999)
+                  (prompt-active nil)
+                  (prompt-none nil)
+                  (prompt-after-spc nil)
+                  (step 0))
+              ;; Active Split fair default in small-frame echo-area prompt executes on SPC
+              (let (w-small)
+                (unwind-protect
+                    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (_km &optional p)
+                                 (setq prompt-active p)
+                                 [?\s])))
+                      (let ((res (dp-window-utility-dispatch-prompt b-tgt nil)))
+                        (expect (plist-get res :action) :to-be 'split)
+                        (setq w-small (plist-get res :window))
+                        (expect (window-live-p w-small) :to-be-truthy)))
+                  (when (window-live-p w-small) (delete-window w-small))))
+              (let ((pos (string-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])"
+                                       prompt-active)))
+                (expect pos :to-be-truthy)
+                (expect (get-text-property (+ pos 9) 'face prompt-active) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 16) 'face prompt-active) :to-be 'dp-active-key))
+              ;; Inactive default in small-frame echo-area prompt keeps prompt open with feedback
+              (let ((keys (list [?\s] (kbd "M-b"))))
+                (cl-letf (((symbol-function 'message) #'ignore)
+                          ((symbol-function 'dp-window-utility--read-key-vector)
+                           (lambda (_km &optional p)
+                             (setq step (1+ step))
+                             (if (= step 1)
+                                 (setq prompt-none p)
+                               (setq prompt-after-spc p))
+                             (pop keys))))
+                  (let ((res (dp-window-utility-dispatch-prompt
+                              b-tgt nil :no-split-default t)))
+                    (expect (plist-get res :action) :to-be 'bypass))))
+              (let ((pos (string-match "Default \\[SPC\\]: (None)" prompt-none)))
+                (expect pos :to-be-truthy)
+                (expect (get-text-property (+ pos 8) 'face prompt-none) :to-be 'dp-inactive-key)
+                (expect (get-text-property (+ pos 15) 'face prompt-none) :to-be 'shadow))
+              (expect prompt-after-spc
+                      :to-match "disbuf-pivot: \\[SPC\\] is inactive (no dispatch prompt default)"))
+
+            ;; 4. Absent split-fair or :no-split-default or unsplittable frame -> (None)
+            (let ((dp-split-actions
+                   (list (list ?b #'split-window-below "Split below")))
+                  (seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           (kbd "M-b"))))
+                (dp-window-utility-dispatch-prompt b-tgt nil))
+              (expect seen-menu :to-match "Default \\[SPC\\]: (None)"))
+            (let ((seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           (kbd "M-b"))))
+                (dp-window-utility-dispatch-prompt b-tgt nil :no-split-default t))
+              (expect seen-menu :to-match "Default \\[SPC\\]: (None)"))
+            (let ((orig-fp (symbol-function 'frame-parameter))
+                  (seen-menu nil))
+              (cl-letf (((symbol-function 'frame-parameter)
+                         (lambda (f p)
+                           (if (eq p 'unsplittable) t (funcall orig-fp f p))))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (_km &optional prompt)
+                           (setq seen-menu prompt)
+                           (kbd "M-b"))))
+                (dp-window-utility-dispatch-prompt b-tgt nil))
+              (expect seen-menu :to-match "Default \\[SPC\\]: (None)"))
+
+            ;; 5. 0 eligible + 2 splittable + inactive M-c -> Split fair (choose window);
+            ;;    SPC + 2 type-ahead enters split-target selection and splits window 2!
+            (let ((w2 (split-window w1 nil 'right))
+                  (seen-menu nil)
+                  w-new)
+              (set-window-buffer w2 b-ded2)
+              (set-window-dedicated-p w2 t)
+              (unwind-protect
+                  (let ((unread-command-events (list ?\s ?2))
+                        (orig-read (symbol-function 'dp-window-utility--read-key-vector)))
+                    (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (km &optional p)
+                                 (unless seen-menu
+                                   (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                     (setq seen-menu (with-current-buffer mb (buffer-string)))))
+                                 (funcall orig-read km p))))
+                      (let ((res (dp-window-utility-dispatch-prompt b-tgt nil)))
+                        (expect (plist-get res :action) :to-be 'split)
+                        (setq w-new (plist-get res :window))
+                        (expect (window-live-p w-new) :to-be-truthy)))
+                    (expect seen-menu
+                            :to-match "Default \\[SPC\\]: \\[f\\] Split fair (choose window)")
+                    (when (window-live-p w-new)
+                      (delete-window w-new)
+                      (setq w-new nil))
+                    ;; Pressing SPC inside split-target selection does NOT re-execute default
+                    (let ((unread-command-events (list ?\s ?\s ?\177 ?\M-b))
+                          (msgs nil))
+                      (cl-letf (((symbol-function 'message)
+                                 (lambda (fmt &rest args)
+                                   (push (apply #'format fmt args) msgs))))
+                        (let ((res (dp-window-utility-dispatch-prompt b-tgt nil)))
+                          (expect (plist-get res :action) :to-be 'bypass)
+                          (expect (cl-some
+                                   (lambda (m)
+                                     (string-match-p "choose a window label or press DEL/C-g" m))
+                                   msgs)
+                                  :to-be-truthy)))))
+                (when (window-live-p w-new) (delete-window w-new))
+                (when (window-live-p w2)
+                  (set-window-dedicated-p w2 nil)
+                  (delete-window w2)))))
+        (set-window-dedicated-p w1 nil)
+        (kill-buffer b-ded1)
+        (kill-buffer b-ded2)
+        (kill-buffer b-tgt))))
+
+  (it "does not execute default on SPC during multi-key prefix input, but executes multi-key window default from main prompt"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (dp-window-keys '(?a ?s))
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'right))
+           (w3 (split-window w2 nil 'below))
+           (b-tgt (get-buffer-create "*spc-mk-tgt*"))
+           (msgs nil))
+      ;; 3 windows with 2 keys -> multi-key labels "aa", "as", "sa"
+      (unwind-protect
+          (cl-letf (((symbol-function 'message)
+                     (lambda (fmt &rest args)
+                       (push (apply #'format fmt args) msgs))))
+            ;; Type "a" (enters prefix mode), then SPC (rejected, resets prefix),
+            ;; then SPC in main prompt (executes multi-key window default w3 "[sa]")!
+            (let ((unread-command-events (list ?a ?\s ?\s)))
+              (let ((res (dp-window-utility-dispatch-prompt
+                          b-tgt nil :default (list :window w3 :role "reuse"))))
+                (expect (plist-get res :action) :to-be 'window)
+                (expect (plist-get res :window) :to-be w3)
+                (expect (cl-some
+                         (lambda (m)
+                           (string-match-p "unknown dispatch prompt key SPC" m))
+                         msgs)
+                        :to-be-truthy))))
+        (when (window-live-p w3) (delete-window w3))
+        (when (window-live-p w2) (delete-window w2))
+        (kill-buffer b-tgt))))
+
+  (it "re-checks mid-prompt window eligibility on SPC, honors reallocated M-c on SPC, and blocks global SPC scroll bindings end-to-end"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (w2 (split-window w1 nil 'right))
+           (b-cur (get-buffer-create "*spc-edge-cur*"))
+           (b-ded (get-buffer-create "*spc-edge-ded*"))
+           (b-tgt (get-buffer-create "*spc-edge-tgt*")))
+      (set-window-buffer w1 b-cur)
+      (set-window-buffer w2 b-ded)
+      (unwind-protect
+          (progn
+            ;; 1. Default window becomes dedicated mid-prompt before SPC ->
+            ;;    SPC re-checks eligibility, reports ineligibility, keeps prompt open!
+            (let ((msgs nil)
+                  (step 0))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (setq step (1+ step))
+                           (cond
+                            ((= step 1)
+                             (set-window-dedicated-p w2 t)
+                             [?\s])
+                            (t [?1])))))
+                (let ((res (dp-window-utility-dispatch-prompt
+                            b-tgt nil :default (list :window w2 :role "reuse"))))
+                  (expect (plist-get res :action) :to-be 'window)
+                  (expect (plist-get res :window) :to-be w1)))
+              (expect (cl-some
+                       (lambda (m)
+                         (string-match-p "window \\[2\\] is ineligible (dedicated to \\*spc-edge-ded\\*)" m))
+                       msgs)
+                      :to-be-truthy)
+              (set-window-dedicated-p w2 nil))
+
+            ;; 2. Default window is deleted mid-prompt before SPC ->
+            ;;    SPC reports window is no longer live and keeps prompt open!
+            (let ((w3 (split-window w2 nil 'below))
+                  (msgs nil)
+                  (step 0))
+              (set-window-buffer w3 b-ded)
+              (unwind-protect
+                  (progn
+                    (cl-letf (((symbol-function 'message)
+                               (lambda (fmt &rest args)
+                                 (push (apply #'format fmt args) msgs)))
+                              ((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (&rest _)
+                                 (setq step (1+ step))
+                                 (cond
+                                  ((= step 1)
+                                   (delete-window w3)
+                                   [?\s])
+                                  (t [?1])))))
+                      (let ((res (dp-window-utility-dispatch-prompt
+                                  b-tgt nil :default (list :window w3 :role "reuse"))))
+                        (expect (plist-get res :action) :to-be 'window)
+                        (expect (plist-get res :window) :to-be w1)))
+                    (expect (cl-some
+                             (lambda (m)
+                               (string-match-p "window \\[3\\] is ineligible (window is no longer live)" m))
+                             msgs)
+                            :to-be-truthy))
+                (when (window-live-p w3) (delete-window w3))))
+
+            ;; 3. Reallocated M-c (split action occupies M-c, moving caller-entry to M-a) ->
+            ;;    Default [SPC]: [M-a] Use caller intent (new window) and SPC executes it!
+            (let ((dp-split-actions
+                   (list (list (aref (kbd "M-c") 0) #'split-window-below "Split below")))
+                  (seen-menu nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (let ((res (dp-window-utility-dispatch-prompt
+                            b-tgt nil
+                            :caller-action '(:label "Use caller intent" :action caller-intent)
+                            :default '(:action caller-intent :effect "new window"))))
+                  (expect (plist-get res :action) :to-be 'caller-intent)))
+              (let ((pos (string-match "Default \\[SPC\\]: \\[M-a\\] Use caller intent (new window)"
+                                       seen-menu)))
+                (expect pos :to-be-truthy)
+                (expect (get-text-property (+ pos 15) 'face seen-menu) :to-be nil)
+                (expect (get-text-property (+ pos 16) 'face seen-menu) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 18) 'face seen-menu) :to-be 'dp-active-key)
+                (expect (get-text-property (+ pos 19) 'face seen-menu) :to-be nil)))
+
+            ;; 4. End-to-end scroll-other-window bound to SPC cannot capture SPC
+            ;;    in the dispatch prompt or during split-target selection.
+            (let ((unread-command-events (list ?\s)))
+              (cl-letf (((symbol-function 'dp-window-utility--scroll-key-bindings)
+                         (lambda () (cons (list [?\s] [?\s ?x] (kbd "C-M-v"))
+                                          (list (kbd "C-M-S-v"))))))
+                (let ((res (dp-window-utility-dispatch-prompt
+                            b-tgt nil :default (list :window w2 :role "reuse"))))
+                  (expect (plist-get res :action) :to-be 'window)
+                  (expect (plist-get res :window) :to-be w2))))
+            (let ((unread-command-events (list ?f ?\s ?\177 ?\M-b))
+                  (msgs nil))
+              (cl-letf (((symbol-function 'message)
+                         (lambda (fmt &rest args)
+                           (push (apply #'format fmt args) msgs)))
+                        ((symbol-function 'dp-window-utility--scroll-key-bindings)
+                         (lambda () (cons (list [?\s] [?\s ?x] (kbd "C-M-v"))
+                                          (list (kbd "C-M-S-v"))))))
+                (let ((res (dp-window-utility-dispatch-prompt b-tgt nil)))
+                  (expect (plist-get res :action) :to-be 'bypass)
+                  (expect (cl-some
+                           (lambda (m)
+                             (string-match-p
+                              "choose a window label or press DEL/C-g" m))
+                           msgs)
+                          :to-be-truthy))))
+
+            ;; 5. SPC triggering Split fair when split-window errors restores the
+            ;;    dispatch prompt menu window and window label overlays and keeps
+            ;;    the prompt open.
+            (set-window-dedicated-p w2 nil)
+            (when (window-live-p w2) (delete-window w2))
+            (set-window-buffer w1 b-ded)
+            (set-window-dedicated-p w1 t)
+            (unwind-protect
+                (let ((keys (list [?\s] (kbd "M-b")))
+                      (read-count 0)
+                      (menu-restored nil)
+                      (overlay-restored nil)
+                      (msgs nil))
+                  (cl-letf (((symbol-function 'message)
+                             (lambda (fmt &rest args)
+                               (push (apply #'format fmt args) msgs)))
+                            ((symbol-function 'dp-window-utility-split-fair)
+                             (lambda (&rest _)
+                               (error "Window too small")))
+                            ((symbol-function 'dp-window-utility--read-key-vector)
+                             (lambda (&rest _)
+                               (setq read-count (1+ read-count))
+                               (when (= read-count 2)
+                                 (setq menu-restored
+                                       (window-live-p
+                                        (get-buffer-window
+                                         (get-buffer dp-window-utility--menu-buffer-name))))
+                                 (setq overlay-restored
+                                       (with-current-buffer b-ded
+                                         (cl-some
+                                          (lambda (ov)
+                                            (and (eq (overlay-get ov 'window) w1)
+                                                 (stringp (overlay-get ov 'before-string))
+                                                 (string-match-p "\\[1\\]"
+                                                                 (overlay-get ov 'before-string))))
+                                          (overlays-in (point-min) (point-max))))))
+                               (pop keys))))
+                    (let ((res (dp-window-utility-dispatch-prompt b-tgt nil)))
+                      (expect (plist-get res :action) :to-be 'bypass)))
+                  (expect menu-restored :to-be-truthy)
+                  (expect overlay-restored :to-be-truthy)
+                  (expect (cl-some
+                           (lambda (m)
+                             (string= m "disbuf-pivot: split failed (Window too small)"))
+                           msgs)
+                          :to-be-truthy))
+              (set-window-dedicated-p w1 nil)))
+        (when (window-live-p w1) (set-window-dedicated-p w1 nil))
+        (when (window-live-p w2)
+          (set-window-dedicated-p w2 nil)
+          (delete-window w2))
+        (kill-buffer b-cur)
+        (kill-buffer b-ded)
         (kill-buffer b-tgt)))))
 
 (provide 'dispatch-prompt-test)

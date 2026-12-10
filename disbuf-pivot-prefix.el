@@ -321,14 +321,22 @@ windows eligible when redirected from a child frame)."
        (let* ((frame (selected-frame))
               (excluded (unless orig-frame (selected-window)))
               (scope-wins (dp-window-utility--scope-windows frame))
-              (reuse-wins
+              (eligible-wins
                (cl-remove-if-not
                 (lambda (w)
-                  (and (eq (window-buffer w) buffer)
-                       (dp-window-utility-eligible-p w buffer excluded)))
+                  (dp-window-utility-eligible-p w buffer excluded))
                 scope-wins))
-              (default-spec (when reuse-wins
-                              (list :window (car reuse-wins) :role "reuse")))
+              (reuse-wins
+               (cl-remove-if-not
+                (lambda (w) (eq (window-buffer w) buffer))
+                eligible-wins))
+              (default-spec
+               (cond
+                (reuse-wins
+                 (list :window (car reuse-wins) :role "reuse"))
+                ((= (length eligible-wins) 1)
+                 (list :window (car eligible-wins) :role "other window"))
+                (t nil)))
               (facts (when reuse-wins
                        (list (dp-action--format-window-list-fact
                               reuse-wins frame))))
@@ -405,12 +413,16 @@ this command."
 (defun dp-other-window-prefix ()
   "Display the buffer of the next command in another window.
 Opens the dispatch prompt scoped strictly to the current window label
-scope with the selected window marked ineligible yet splittable,
-defaulting to the first eligible window displaying the buffer if any.
-Selection after the dispatch prompt follows
-`disbuf-pivot-action-select'.  From a child frame, runs the dispatch
-prompt on its top-level frame with all displayable windows eligible.
-`disbuf-pivot-prefix-mode' remaps `other-window-prefix' to this command."
+scope with the selected window marked ineligible yet splittable.  The
+dispatch prompt default is the first eligible window displaying the
+buffer, else the sole eligible window when only one exists, else
+`disbuf-pivot-window-utility-split-fair' (when present in
+`disbuf-pivot-split-actions') when zero eligible and at least one
+splittable window exist, else none.  Selection after the dispatch prompt
+follows `disbuf-pivot-action-select'.  From a child frame, runs the
+dispatch prompt on its top-level frame with all displayable windows
+eligible.  `disbuf-pivot-prefix-mode' remaps `other-window-prefix' to
+this command."
   (interactive)
   (dp-prefix--override-next-command
    'other-window #'dp-prefix--handle-other-window "[other-window]")

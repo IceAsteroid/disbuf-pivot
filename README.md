@@ -22,7 +22,7 @@ with the user's explicit choice.
 +===========================================================================+
 | Caller buffer: "*grep*" [grep-mode]                                       |
 | Caller intent: direction right, preserve size                             |
-| Default: [M-c] Use caller intent (direction right)                        |
+| Default [SPC]: [M-c] Use caller intent (direction right)                  |
 |---------------------------------------------------------------------------|
 | Windows               | Dispatch actions          | Window settings       |
 | [1] main.el (current) | Split                     | [M-0] All (on)        |
@@ -161,22 +161,31 @@ The dispatch prompt draws window labels on every window in the window
 label scope (the selected tab when `tab-bar-mode` is active, else the
 selected frame; never the dispatch prompt menu window).  The dispatch
 prompt menu header holds optional header info and always shows
-`Default:`.  The Windows group appends informational window label
-annotations (`(current)`, `(reuse)`, `(current, reuse)`), keeping each
-window's overlay clean.
+`Default [SPC]:` (`Default [SPC]: (None)` when no dispatch prompt
+default applies).  `SPC` is the fixed default key (reserved alongside
+`C-g`, `C-M-g`, `DEL`, and `ESC`, and not bound during multi-key input
+or split-target selection): pressing it executes the window label,
+dispatch action, or `disbuf-pivot-window-utility-split-fair` split
+action shown as the dispatch prompt default (honoring window-setting
+toggles), or, when no dispatch prompt default applies, reports why `SPC`
+is inactive while keeping the dispatch prompt open.  The Windows group
+appends informational window label annotations (`(current)`, `(reuse)`,
+`(current, reuse)`), keeping each window's overlay clean.
 
 Window labels switch to uniform multi-key strings when windows outnumber
 usable keys (`DEL` cancels a partial prefix); a tall dispatch prompt
 menu scrolls with `scroll-other-window` and `scroll-other-window-down`
 (`C-M-v`, `C-M-S-v`, `M-<next>`, `M-<prior>`) without changing the
 selected window; and when available frame space is too small (or the
-side window cannot be made), an echo-area prompt runs while window
-labels remain drawn.  See
+side window cannot be made), an echo-area prompt runs with the same
+`Default [SPC]:` format while window labels remain drawn.  See
 [`docs/DESIGN_RULESET.md`](docs/DESIGN_RULESET.md#5-dispatch-prompt-ui-and-interaction)
-for key precedence and Meta-key collision rules.
+for the dispatch prompt default priority rules, key precedence, and
+Meta-key collision rules.
 
 | Key | Kind | Behavior |
 |---|---|---|
+| `SPC` | Default key | Execute the dispatch prompt default (honoring window-setting toggles); when none applies, report why and keep the dispatch prompt open |
 | `1`–`9` | Window label | Display in an eligible window (`disbuf-pivot-window-keys`); ineligible window labels report why and keep the dispatch prompt open |
 | `b`, `r`, `f` | Split action | Split below, right, or fair (`disbuf-pivot-split-actions`); split immediately if one splittable window exists, run split-target selection if more, else report why |
 | `M-c` | Dispatch action | Run `"Use caller intent"` (or `"Display full frame"`, `"Reuse in frame \"NAME\""`, `"Reuse window \"<buf>\""`); when inactive, report why and keep the dispatch prompt open |
@@ -205,7 +214,7 @@ displayable.
 via its keymap; invoking a built-in command by name or from a menu is
 unchanged.
 
-| Built-in prefix command | Default key | Package prefix command | Behavior |
+| Built-in prefix command | Default binding | Package prefix command | Behavior |
 |---|---|---|---|
 | `same-window-prefix` | `C-x 4 1` | `disbuf-pivot-same-window-prefix` | Display in selected window when displayable (no prompt); otherwise open dispatch prompt |
 | `other-window-prefix` | `C-x 4 4` | `disbuf-pivot-other-window-prefix` | Open dispatch prompt in the window label scope with selected window ineligible yet splittable |

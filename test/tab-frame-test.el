@@ -2648,7 +2648,7 @@
             (expect seen-menu :to-match "\\[2\\] \\*tfb\\* (reuse)")
             (let* ((win-sec (string-match "^Windows" seen-menu))
                    (w2-pos (string-match "\\[2\\]" seen-menu win-sec)))
-              ;; Default: [2] *tfb* (reuse) keeps default face; Windows group uses dp-annotation
+              ;; Default [SPC]: [2] *tfb* (reuse) keeps default face; Windows group uses dp-annotation
               (expect (get-text-property (string-match "(reuse)" seen-menu)
                                          'face seen-menu)
                       :to-be nil)
@@ -3015,7 +3015,69 @@
                                (string-match-p "chosen window is no longer live" m))
                              msgs)
                     :to-be-truthy))
-        (kill-buffer buf)))))
+        (kill-buffer buf))))
+
+  (it "offers Split fair via SPC on existing tab or frame target when 0 eligible and >=1 splittable windows exist, else (None) when >=1 eligible"
+    (delete-other-windows)
+    (let* ((noninteractive nil)
+           (w1 (selected-window))
+           (b-ded (get-buffer-create "*tf-sf-ded*"))
+           (b-other (get-buffer-create "*tf-sf-other*"))
+           (b-tgt (get-buffer-create "*tf-sf-tgt*")))
+      (set-window-buffer w1 b-ded)
+      (set-window-dedicated-p w1 t)
+      (unwind-protect
+          (progn
+            ;; 1. Sole dedicated normal window (0 eligible, 1 splittable) ->
+            ;;    Default [SPC]: [f] Split fair (window [1]), SPC splits with type 'window!
+            (let ((seen-menu nil)
+                  (res nil))
+              (cl-letf (((symbol-function 'dp-window-utility--read-key-vector)
+                         (lambda (&rest _)
+                           (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                             (setq seen-menu (with-current-buffer mb (buffer-string))))
+                           [?\s])))
+                (setq res (dp-action--display-in-tab b-tgt nil 'reuse)))
+              (expect seen-menu
+                      :to-match "Default \\[SPC\\]: \\[f\\] Split fair (window \\[1\\])")
+              (expect (cdr res) :to-be 'window)
+              (expect (window-live-p (car res)) :to-be-truthy)
+              (expect (window-buffer (car res)) :to-be b-tgt)
+              (delete-window (car res)))
+
+            ;; 2. Undisplayable selected window + 1 other eligible window (not displaying b-tgt) ->
+            ;;    Default [SPC]: (None) (NOT Split fair!), SPC inactive
+            (let ((w2 (split-window w1 nil 'right))
+                  (seen-menu nil)
+                  (msgs nil)
+                  (keys (list [?\s] [?2])))
+              (set-window-buffer w2 b-other)
+              (select-window w1)
+              (unwind-protect
+                  (progn
+                    (cl-letf (((symbol-function 'message)
+                               (lambda (fmt &rest args)
+                                 (push (apply #'format fmt args) msgs)))
+                              ((symbol-function 'dp-window-utility--read-key-vector)
+                               (lambda (&rest _)
+                                 (unless seen-menu
+                                   (when-let* ((mb (get-buffer dp-window-utility--menu-buffer-name)))
+                                     (setq seen-menu (with-current-buffer mb (buffer-string)))))
+                                 (pop keys))))
+                      (expect (dp-action--display-in-tab b-tgt nil 'reuse)
+                              :to-equal (cons w2 'reuse)))
+                    (expect seen-menu :to-match "Default \\[SPC\\]: (None)")
+                    (expect (cl-some
+                             (lambda (m)
+                               (string= m "disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"))
+                             msgs)
+                            :to-be-truthy))
+                (when (window-live-p w2) (delete-window w2)))))
+        (set-window-dedicated-p w1 nil)
+        (delete-other-windows)
+        (kill-buffer b-ded)
+        (kill-buffer b-other)
+        (kill-buffer b-tgt)))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("dp-" . "disbuf-pivot-"))

@@ -141,11 +141,13 @@ conflicts."
 (defcustom dp-same-window-conflict 'ask
   "How to resolve a same-window request with `inhibit-same-window'.
 
-`ask' reports the conflict and shows the dispatch prompt with the
-selected window as the dispatch prompt default.
+`ask' reports the conflict and shows the dispatch prompt with no
+dispatch prompt default.
 
 `same-window' reports the conflict and displays in the selected window
-with `inhibit-same-window' bound to `nil'."
+with `inhibit-same-window' bound to `nil' when the selected window is
+displayable (otherwise it shows the dispatch prompt with no dispatch
+prompt default)."
   :type '(choice (const :tag "Ask with the dispatch prompt" ask)
                  (const :tag "Use the selected window" same-window))
   :group 'disbuf-pivot)
@@ -163,8 +165,8 @@ A list containing any subset of `caller-buffer', `caller-intent',
 `source-entries', `placement-path', and `window-facts' shows only the
 listed parts.
 
-The dispatch prompt default is always shown (`Default: (None)' when none
-applies), regardless of this option."
+The dispatch prompt default is always shown (`Default [SPC]: ...', or
+`Default [SPC]: (None)' when none applies), regardless of this option."
   :type '(choice (const :tag "Show all header info" t)
                  (const :tag "Hide header info" nil)
                  (set :tag "Selected parts"
@@ -1077,6 +1079,9 @@ OPTS is a plist supporting:
 - `:header-info' -- plist passed to the dispatch prompt menu header.
 - `:default' -- default spec (`(:window WIN [:role STR])',
   `(:action SYM [:effect STR])', or string).
+- `:no-split-default' -- when non-nil, do not offer
+  `disbuf-pivot-window-utility-split-fair' as the dispatch prompt
+  default when `:default' is `nil' (used for same-window conflicts).
 - `:caller-action' -- optional `(:label STR :action SYM)' spec.
 - `:excluded-window' -- window excluded by `disbuf-pivot-other-window-prefix'.
 - `:restore-window' -- original window to restore when
@@ -1099,6 +1104,7 @@ OPTS is a plist supporting:
          (excluded-win (plist-get opts :excluded-window))
          (header-info (plist-get opts :header-info))
          (default-spec (plist-get opts :default))
+         (no-split-default (plist-get opts :no-split-default))
          (caller-action (plist-get opts :caller-action))
          (fallback-fns (plist-get opts :fallback-fns))
          (reuse-win (plist-get opts :reuse-window))
@@ -1119,6 +1125,7 @@ OPTS is a plist supporting:
                      :excluded-window excluded-win
                      :caller-action caller-action
                      :default default-spec
+                     :no-split-default no-split-default
                      :header-info header-info
                      :sources sources
                      :reuse-windows reuse-windows
@@ -1982,9 +1989,12 @@ selected window with `window--display-buffer' type `tab' and no dispatch
 prompt.  Otherwise (an existing tab or frame target), run the dispatch
 prompt via `disbuf-pivot-window-utility-dispatch-prompt' with default
 set to the first displayable window displaying BUFFER, else the
-displayable selected window, else `nil' (with `Fact: selected window
-cannot display'), \"Use caller intent\" inactive, and optional header
-info from OPTS:
+displayable selected window, else `nil' (which offers
+`disbuf-pivot-window-utility-split-fair' when present in
+`disbuf-pivot-split-actions' and zero eligible and at least one
+splittable window exist, else no dispatch prompt default, with
+`Fact: selected window cannot display'), \"Use caller intent\" inactive,
+and optional header info from OPTS:
 - `:placement-path' -- `Path:' string (e.g. `tab \"T\"', `frame \"F\"',
   or `frame \"F\" > tab \"T\"').
 - `:primary-phrase' -- caller intent primary phrase.
@@ -2645,16 +2655,30 @@ selection."
                             (selected-window) buffer)
                        "selected window cannot display"))))))))
 
+(defun dp-action--next-runnable-fallback (remaining alist)
+  "Return the next runnable function after `(car REMAINING)', or `nil'.
+Skips `display-buffer-no-window' when `allow-no-window' is `nil' in ALIST."
+  (let ((allow-no-window (alist-get 'allow-no-window alist)))
+    (cl-find-if (lambda (fn)
+                  (or allow-no-window
+                      (not (eq fn 'display-buffer-no-window))))
+                (cdr remaining))))
+
 (defun dp-action--handle-same-window
     (buffer alist caller-fns &optional primary-phrase remaining)
   "Handle `display-buffer-same-window' intent for BUFFER, ALIST, CALLER-FNS.
 PRIMARY-PHRASE defaults to \"same window\" when omitted.  REMAINING is
 the suffix of the caller's function list starting at
-`display-buffer-same-window'; when no later function follows in the
-caller's fallback chain, mark \"Use caller intent\" inactive with its
-rationale.  When `inhibit-same-window' is nil and the selected window is
-a live non-dedicated side window, return `nil' (Respect) without
-consulting `disbuf-pivot-same-window'."
+`display-buffer-same-window'; when no runnable function follows in the
+caller's fallback chain (skipping inapplicable
+`display-buffer-no-window'), mark \"Use caller intent\" inactive with
+its rationale.  When `inhibit-same-window' is `nil' and the selected
+window is a live non-dedicated side window, return `nil' (Respect)
+without consulting `disbuf-pivot-same-window'.  Same-window conflicts
+have no dispatch prompt default across all prompting subcases; when
+`inhibit-same-window' is `nil' and the selected window is undisplayable,
+the dispatch prompt default is \"Use caller intent\" with the next
+runnable fallback function's effect when one exists."
   (let* ((win (selected-window))
          (displayable (dp-window-utility-displayable-p win buffer))
          (inhibit-same (alist-get 'inhibit-same-window alist))
@@ -2663,10 +2687,15 @@ consulting `disbuf-pivot-same-window'."
           (and (cl-some (lambda (f) (memq f dp-action--reuse-functions))
                         caller-fns)
                t))
-         (has-fallback (and (cdr (or remaining caller-fns)) t))
+         (next-fallback (dp-action--next-runnable-fallback
+                         (or remaining caller-fns) alist))
+         (fallback-effect
+          (when next-fallback
+            (dp-action--function-effect-phrase
+             next-fallback (cdr-safe dp-action--action))))
          (make-caller-action
           (lambda (reason)
-            (if has-fallback
+            (if next-fallback
                 '(:label "Use caller intent" :action caller-intent)
               (list :label "Use caller intent"
                     :action nil
@@ -2720,7 +2749,8 @@ consulting `disbuf-pivot-same-window'."
             (dp-action--prompt-and-display
              buffer alist
              :header-info header
-             :default (list :window win :role "same window")
+             :default nil
+             :no-split-default t
              :caller-action
              (funcall make-caller-action
                       "inhibit-same-window conflicts with display-buffer-same-window")
@@ -2733,6 +2763,8 @@ consulting `disbuf-pivot-same-window'."
             (dp-action--prompt-and-display
              buffer alist
              :header-info header
+             :default nil
+             :no-split-default t
              :caller-action
              (funcall make-caller-action
                       "selected window cannot display and inhibit-same-window is set")
@@ -2751,6 +2783,8 @@ consulting `disbuf-pivot-same-window'."
         (dp-action--prompt-and-display
          buffer alist
          :header-info header
+         :default (when next-fallback
+                    (list :action 'caller-intent :effect fallback-effect))
          :caller-action
          (funcall make-caller-action "selected window cannot display")
          :refresh-facts
@@ -2795,16 +2829,21 @@ starting at `display-buffer-in-previous-window'."
       (if-let* ((reuse (dp-action--find-reuse-windows buffer alist)))
           (dp-action--handle-reuse-match
            buffer alist (car reuse) (cdr reuse) phrase caller-fns t)
-        (let* ((has-fallback (and (cdr (or remaining caller-fns)) t))
+        (let* ((next-fallback (dp-action--next-runnable-fallback
+                               (or remaining caller-fns) alist))
+               (fallback-effect
+                (when next-fallback
+                  (dp-action--function-effect-phrase
+                   next-fallback (cdr-safe dp-action--action))))
                (header (dp-action--build-header-info
                         phrase caller-fns alist nil t nil t nil buffer)))
           (dp-action--prompt-and-display
            buffer alist
            :header-info header
-           :default (when has-fallback
-                      (list :action 'caller-intent :effect phrase))
+           :default (when next-fallback
+                      (list :action 'caller-intent :effect fallback-effect))
            :caller-action
-           (if has-fallback
+           (if next-fallback
                '(:label "Use caller intent" :action caller-intent)
              '(:label "Use caller intent"
                :action nil

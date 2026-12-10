@@ -4,6 +4,50 @@
 
 ### User-visible Changes
 
+- **Add: Execute the dispatch prompt default with `SPC` and unify
+  dispatch prompt default rules.** [dispatch-prompt-default]
+  - Bind fixed `SPC` as the default key (reserving `SPC` alongside
+    `C-g`, `C-M-g`, `DEL`, and `ESC` so window labels, split actions,
+    and scroll bindings cannot capture it; not bound during multi-key
+    input or split-target selection, while preserving Emacs type-ahead).
+    Pressing `SPC` executes the window label, dispatch action, or split
+    action shown as the dispatch prompt default (honoring window-setting
+    toggles), or, when no executable dispatch prompt default applies,
+    echoes `"disbuf-pivot: [SPC] is inactive (no dispatch prompt default)"`
+    and keeps the dispatch prompt open.
+  - Format the dispatch prompt default in both the dispatch prompt menu
+    header and the echo-area prompt as `Default [SPC]: <choice>` (with
+    `"Default "` and `": "` in `bold` and inner `SPC` and the listed key
+    in `disbuf-pivot-active-key`) or `Default [SPC]: (None)` (with
+    `[SPC]` in `disbuf-pivot-inactive-key` and `(None)` in `shadow`).
+    In `disbuf-pivot-window-utility-dispatch-prompt`, reject ineligible
+    `:window` `:default` specs and style `[SPC]` with
+    `disbuf-pivot-inactive-key` for a string `:default`.
+  - Unify dispatch prompt default priority rules: keep
+    `Default [SPC]: (None)` across all prompting same-window conflict
+    subcases; default `disbuf-pivot-other-window-prefix` to the sole
+    eligible window `(other window)` when no eligible window displays
+    the buffer and exactly 1 eligible window is in the window label
+    scope; and when `[M-c]` is inactive with no conflict and no
+    preferred window, offer `disbuf-pivot-window-utility-split-fair`
+    (`[KEY] <description> (window [W])` or `(choose window)`) whenever
+    zero eligible windows and at least one splittable window exist in
+    the window label scope and that split action is present in
+    `disbuf-pivot-split-actions`.
+  - Fix caller's fallback chain handling for
+    `display-buffer-same-window` (across prompting subcases, including
+    same-window conflicts, dedicated-to-self windows when asking, and
+    undisplayable non-conflicted windows) and unmatched
+    `display-buffer-in-previous-window`: skip inapplicable
+    `display-buffer-no-window` (when `allow-no-window` is `nil`) and
+    mark `[M-c]` inactive if no runnable function remains; for
+    undisplayable non-conflicted `display-buffer-same-window` and
+    unmatched `display-buffer-in-previous-window`, set the dispatch
+    prompt default to `[M-c] Use caller intent (<next runnable fallback
+    effect>)` when a runnable function remains.
+  - Sync `README.md` with the `Default [SPC]:` layout and `SPC` key
+    behavior.
+
 - **Add: Separate faces for window label overlays.**  Add
   `disbuf-pivot-active-key-overlay` (inheriting
   `disbuf-pivot-active-key`) and `disbuf-pivot-inactive-key-overlay`
@@ -13,6 +57,20 @@
   `disbuf-pivot-active-key` and `disbuf-pivot-inactive-key`, so users
   can customize overlay `:height` or styling without altering the
   dispatch prompt menu layout.
+
+### Internal Changes
+
+- **Internal: Add dispatch prompt default resolution helpers, update
+  documentation, and expand Buttercup tests.** [dispatch-prompt-default]
+  - Add `disbuf-pivot-window-utility--resolve-default`,
+    `disbuf-pivot-window-utility--format-default-line`, `:no-split-default`
+    handling, and `disbuf-pivot-action--next-runnable-fallback`.
+  - Update `docs/DOCUMENTATION_CONVENTION.md` and `docs/DESIGN_RULESET.md`
+    with the consolidated `### Dispatch prompt default` subsection and
+    table in section 5, reserved keys, face roles, and cross-references
+    across sections 3, 4, 6, 7, and 8.
+  - Update affected Buttercup tests and add coverage for the new
+    dispatch prompt default rules and `SPC` handling.
 
 ## [0.2.0] - 2026-12-09
 
